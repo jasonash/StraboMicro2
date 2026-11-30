@@ -57,6 +57,51 @@ function stateFromEntry(e) {
 }
 
 /**
+ * What this copy has and tried to create, though the server already has it
+ * live: entries shaped like the change feed's, from the snapshot.
+ *
+ * Until 2.0.64 a push that deleted an entity also dropped from the base
+ * what had been moved out of it in the same push (pushBuilder.planPush).
+ * Linking a sample to StraboSamples does exactly that, so the base forgot
+ * the sample's micrographs and their spots; every later push tried to
+ * create them and the server turned them down ("already exists", and "its
+ * parent was not accepted" for each spot), with Discard my change as the
+ * only answer, which would delete them here (Christine, 2026-11-30). Taking
+ * the server's state back into the base repairs such a copy: equal content
+ * settles the turned-down change, and a difference is merged like any
+ * change that arrives (both sides without a base: a conflict to decide).
+ *
+ * The snapshot is only read when a create was turned down this way.
+ * @param {string} folder
+ * @param {object} state
+ * @param {object} client
+ * @returns {Promise<Map<string, object>>}
+ */
+async function forgottenOnServer(folder, state, client) {
+  /** @type {Map<string, object>} */
+  const out = new Map();
+  const suspect = (state.refused || []).some((p) => p && p.change && p.change.op === 'create' &&
+    p.result && p.result.reason === 'exists' && !state.base[p.key || `${p.change.type}:${p.change.id}`]);
+  if (!suspect) return out;
+  const { project, pointCounts } = await readProjectFiles(folder);
+  const mine = explode(project, pointCounts).entities;
+  const snap = await client.snapshot(state.binding.pid);
+  /** @type {Record<string, Record<string, string>>} */
+  const refs = {};
+  for (const r of snap.refs || []) {
+    const key = entityKey(r.type, r.id);
+    if (!refs[key]) refs[key] = {};
+    refs[key][r.role] = r.sha256;
+  }
+  for (const e of snap.entities || []) {
+    const key = entityKey(e.type, e.id);
+    if (state.base[key] || !mine[key]) continue;
+    out.set(key, { ...e, op: 'update', refs: refs[key] || {} });
+  }
+  return out;
+}
+
+/**
  * Fetch and merge. Returns what the app must apply and the pending commit.
  * @param {{ folder: string, client: object, onProgress?: (p: object) => void }} options
  */
@@ -64,6 +109,9 @@ async function preparePull({ folder, client, onProgress = () => {} }) {
   const state = await sidecar.loadState(folder);
   if (!state) throw new Error('This project is not synced');
   const pid = state.binding.pid;
+
+  // Read before the feed, so the feed is never older than this
+  const forgotten = await forgottenOnServer(folder, state, client);
 
   // The feed since the last pull, all pages
   const entries = [];
@@ -82,6 +130,17 @@ async function preparePull({ folder, client, onProgress = () => {} }) {
   /** @type {Map<string, object>} */
   const last = new Map();
   for (const e of entries) last.set(entityKey(e.type, e.id), e);
+  // What the server has and this copy forgot it has (see forgottenOnServer)
+  // joins the pull as if it had just arrived, so it merges like any change
+  const adopted = [];
+  for (const [key, e] of forgotten) {
+    if (last.has(key)) continue; // the feed has something newer
+    last.set(key, e);
+    adopted.push(key);
+  }
+  if (adopted.length > 0) {
+    log.info(`[Sync] ${adopted.length} item(s) the server already has were taken back into this copy's record of the server`);
+  }
 
   // Restores this copy sent (Restore with my changes): the restored states
   // are the server's starting point for my edits. When the question kept
@@ -215,6 +274,7 @@ async function preparePull({ folder, client, onProgress = () => {} }) {
     pointCountChanges: merged.changes.filter((c) => (c.after ?? c.before).type === 'point_count'),
     restoredBase,
     authors,
+    adopted,
   };
   return {
     pending,
@@ -343,6 +403,7 @@ async function commitPull({ folder, pending }) {
   }
 
   // Refs (what the server has) and the files to fetch
+  const adoptedKeys = new Set(pending.adopted || []);
   state.refs = state.refs || {};
   state.downloads = state.downloads || {};
   for (const [key, entityRefs] of Object.entries(pending.refs)) {
@@ -362,7 +423,11 @@ async function commitPull({ folder, pending }) {
       const rk = `${prefix}${role}`;
       if (state.refs[rk] === sha) continue;
       state.refs[rk] = sha;
-      if (downloadTarget(folder, type, id, role)) state.downloads[rk] = sha;
+      const target = downloadTarget(folder, type, id, role);
+      // Taken back, not new: the file this copy has is the one it sent (a
+      // different one goes up with the next push), so nothing is fetched
+      if (target && adoptedKeys.has(key) && fs.existsSync(target)) continue;
+      if (target) state.downloads[rk] = sha;
     }
   }
 
@@ -376,6 +441,12 @@ async function commitPull({ folder, pending }) {
   const { readProjectFiles } = require('./syncEngine');
   const files = await readProjectFiles(folder);
   sidecar.reconcileDecisions(state, explode(files.project, files.pointCounts));
+  // A turned-down create of something taken back is settled: the server has
+  // it, and what differs here is a conflict above or goes up as an edit
+  if (adoptedKeys.size > 0) {
+    state.refused = (state.refused || []).filter((p) => !(p && p.change && p.change.op === 'create' &&
+      adoptedKeys.has(p.key || `${p.change.type}:${p.change.id}`)));
+  }
   await sidecar.saveState(folder, state);
   return { downloads: Object.keys(state.downloads).length };
 }
