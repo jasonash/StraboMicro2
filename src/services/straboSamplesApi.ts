@@ -17,6 +17,7 @@
 
 import { authenticatedFetch, getAccessToken, useAuthStore } from '@/store/useAuthStore';
 import { getRestServerUrl } from '@/components/dialogs/PreferencesDialog';
+import { SAMPLE_SUBSYSTEM_LABELS } from '@/utils/sampleSubsystems';
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -40,6 +41,10 @@ export interface SpineSampleSummary {
   created_by: number | null;
   modified_at: string | null;
   modified_by: number | null;
+  /** Which systems hold data for the sample (sent with include_subsystem_flags=1) */
+  has_field_data?: boolean | null;
+  has_micro_data?: boolean | null;
+  has_experimental_data?: boolean | null;
 }
 
 /** The Field samples[] sub-object, preserved verbatim in field_data (snake_case) */
@@ -101,11 +106,12 @@ async function readApiError(response: Response): Promise<string> {
 }
 
 /**
- * List all samples the user owns or collaborates on (spine fields only).
+ * List all samples the user owns or collaborates on (spine fields only, plus
+ * which systems hold data for each: the picker's badges).
  * The list is complete; the endpoint has no pagination or filtering yet.
  */
 export async function fetchMySamples(): Promise<SpineSampleSummary[]> {
-  const url = `${getRestServerUrl()}/samplesjwtdb/mysamples`;
+  const url = `${getRestServerUrl()}/samplesjwtdb/mysamples?include_subsystem_flags=1`;
   const response = await authenticatedFetch(url);
   if (!response.ok) {
     throw new Error(`Failed to load samples: ${await readApiError(response)}`);
@@ -149,11 +155,7 @@ export function isFieldLinked(record: SpineSampleRecord): boolean {
 
 export type SpineSubsystem = SpineSubsystemLink['subsystem'];
 
-export const SUBSYSTEM_LABELS: Record<SpineSubsystem, string> = {
-  field: 'StraboField',
-  micro: 'StraboMicro',
-  experimental: 'StraboExperimental',
-};
+export const SUBSYSTEM_LABELS: Record<SpineSubsystem, string> = SAMPLE_SUBSYSTEM_LABELS;
 
 /**
  * Answer to "does the spine have a row for this sample id, as the current

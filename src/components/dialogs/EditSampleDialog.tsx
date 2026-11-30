@@ -619,6 +619,7 @@ export function EditSampleDialog({ isOpen, onClose, sample }: EditSampleDialogPr
         onClose={() => setShowLinkDialog(false)}
         onSelectSample={handleLinkedSampleSelect}
         existingSampleIds={existingSampleIds}
+        currentSampleId={sample?.id}
       />
     </Dialog>
   );
