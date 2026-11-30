@@ -216,12 +216,22 @@ function planPush(base, current, { skip = new Set() } = {}) {
     const e = base[root];
     const below = beneath(root);
     if (below.some((k) => skip.has(k))) continue; // something beneath is held: the delete waits too
+    // Only what is gone here goes with the delete. Something that was beneath
+    // it and still exists was moved out (its update is earlier in this push;
+    // linking a sample to StraboSamples gives the sample a new id, so its
+    // micrographs move to the new sample and the old one is deleted): the
+    // server keeps it, and so must the base. Forgetting it made the next push
+    // create it again, which the server turned down for the micrograph and
+    // every spot on it (Christine, 2026-11-30). Its version is left out too:
+    // were its move not accepted, the server still has it beneath the entity
+    // and then answers the delete with a conflict instead of removing it.
+    const removed = below.filter((k) => !current.entities[k]);
     /** @type {Record<string, number>} */
     const cascadeVersions = {};
-    for (const k of below) cascadeVersions[k] = base[k].version;
+    for (const k of removed) cascadeVersions[k] = base[k].version;
     deletes.push({
       change: { op: 'delete', type: e.type, id: e.id, baseVersion: e.version, cascadeVersions },
-      key: root, kind: 'delete', cascade: below, // the server removes all of it
+      key: root, kind: 'delete', cascade: removed, // the server removes all of it
     });
   }
 
