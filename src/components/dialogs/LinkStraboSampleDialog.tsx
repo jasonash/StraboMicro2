@@ -10,6 +10,11 @@
  * Samples the user collaborates on but does not own are shown disabled:
  * a Micro upload registers samples under the uploader's own account, so
  * linking someone else's sample would create a duplicate instead of a link.
+ *
+ * Each row shows which Strabo systems hold data for the sample (badges), so
+ * two samples of one name can be told apart: the one a Micro upload put
+ * there and the one from StraboField. The sample being edited is listed as
+ * "(this sample)" and cannot be picked: picking it changed nothing.
  */
 
 import { useState, useEffect, useMemo } from 'react';
@@ -28,6 +33,8 @@ import {
   CircularProgress,
   Alert,
   InputAdornment,
+  Chip,
+  Stack,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -39,6 +46,7 @@ import {
   type SpineSampleSummary,
   type SpineSampleRecord,
 } from '@/services/straboSamplesApi';
+import { SAMPLE_SUBSYSTEM_LABELS, subsystemsOfListedSample } from '@/utils/sampleSubsystems';
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -51,6 +59,8 @@ interface LinkStraboSampleDialogProps {
   onSelectSample: (record: SpineSampleRecord) => void;
   /** Sample IDs already linked in the project (to prevent duplicates) */
   existingSampleIds?: Set<string>;
+  /** Id of the sample being edited: listed as "(this sample)", not selectable */
+  currentSampleId?: string;
 }
 
 // ============================================================================
@@ -87,6 +97,7 @@ export function LinkStraboSampleDialog({
   onClose,
   onSelectSample,
   existingSampleIds,
+  currentSampleId,
 }: LinkStraboSampleDialogProps) {
   const [loading, setLoading] = useState(false);
   const [selecting, setSelecting] = useState<string | null>(null);
@@ -196,7 +207,10 @@ export function LinkStraboSampleDialog({
         {filteredSamples.map((sample) => {
           const isCollaborated = myPkey != null && String(sample.userpkey) !== String(myPkey);
           const alreadyLinked = existingSampleIds?.has(String(sample.id)) ?? false;
-          const disabled = isCollaborated || alreadyLinked || selecting !== null;
+          const isCurrent = currentSampleId !== undefined && String(sample.id) === currentSampleId;
+          const disabled = isCollaborated || alreadyLinked || isCurrent || selecting !== null;
+          const subsystems = subsystemsOfListedSample(sample);
+          const suffix = isCurrent ? ' (this sample)' : alreadyLinked ? ' (already linked)' : '';
           return (
             <ListItemButton
               key={`${sample.id}-${sample.userpkey}`}
@@ -205,15 +219,20 @@ export function LinkStraboSampleDialog({
               divider
             >
               <ListItemText
-                primary={
-                  sampleDisplayName(sample) + (alreadyLinked ? ' (already linked)' : '')
-                }
+                primary={sampleDisplayName(sample) + suffix}
                 secondary={isCollaborated ? COLLABORATED_HINT : sampleSecondaryText(sample)}
                 slotProps={{
                   secondary: isCollaborated ? { sx: { fontStyle: 'italic' } } : undefined
                 }}
               />
-              {selecting === sample.id && <CircularProgress size={20} />}
+              {subsystems.length > 0 && (
+                <Stack direction="row" spacing={0.5} sx={{ ml: 1, flexShrink: 0 }}>
+                  {subsystems.map((subsystem) => (
+                    <Chip key={subsystem} size="small" variant="outlined" label={SAMPLE_SUBSYSTEM_LABELS[subsystem]} />
+                  ))}
+                </Stack>
+              )}
+              {selecting === sample.id && <CircularProgress size={20} sx={{ ml: 1 }} />}
             </ListItemButton>
           );
         })}

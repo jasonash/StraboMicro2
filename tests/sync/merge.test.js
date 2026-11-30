@@ -347,5 +347,45 @@ const m = (body, extra) => st('micrograph', 'm1', body, extra);
   check('push: applying the change gives the new body', eq(applyFields(base, f1), { customUserData: { 'Mg#': '1' } }));
 }
 
+// --- Push: a delete does not take along what was moved out of it -------------
+// Linking a sample to StraboSamples gives the sample a new id: a new sample,
+// its micrographs moved to it, the old sample deleted (Christine, 2026-11-30)
+{
+  const { planPush, applyPushResults } = require('../../electron/sync/pushBuilder');
+  const ent = (type, id, parentType, parentId, body = {}, childOrder) =>
+    ({ type, id, parentType, parentId, body: { id, ...body }, ...(childOrder ? { childOrder } : {}) });
+  const withVersions = (list) => Object.fromEntries(list.map((e) => [`${e.type}:${e.id}`, { ...e, version: 1 }]));
+  const base = withVersions([
+    ent('dataset', 'd', 'project', 'p', {}, { samples: ['old'] }),
+    ent('sample', 'old', 'dataset', 'd', { name: 'AP-79' }, { micrographs: ['m', 'gone'] }),
+    ent('micrograph', 'm', 'sample', 'old', {}, { spots: ['s1', 's2'] }),
+    ent('spot', 's1', 'micrograph', 'm'),
+    ent('spot', 's2', 'micrograph', 'm'),
+    ent('micrograph', 'gone', 'sample', 'old', {}, { spots: ['s3'] }),
+    ent('spot', 's3', 'micrograph', 'gone'),
+  ]);
+  const list = [
+    ent('dataset', 'd', 'project', 'p', {}, { samples: ['new'] }),
+    ent('sample', 'new', 'dataset', 'd', { name: 'AP-79' }, { micrographs: ['m'] }),
+    ent('micrograph', 'm', 'sample', 'new', {}, { spots: ['s1', 's2'] }),
+    ent('spot', 's1', 'micrograph', 'm'),
+    ent('spot', 's2', 'micrograph', 'm'),
+  ];
+  const current = { entities: Object.fromEntries(list.map((e) => [`${e.type}:${e.id}`, e])), order: list.map((e) => `${e.type}:${e.id}`) };
+  const plan = planPush(base, current);
+  const kinds = plan.map((x) => `${x.kind} ${x.key}`);
+  check('link: new sample, micrograph moved, old sample deleted, order', eq(kinds,
+    ['create sample:new', 'update micrograph:m', 'delete sample:old', 'order dataset:d']), J(kinds));
+  const del = plan.find((x) => x.kind === 'delete');
+  check('link: the delete takes along only what is gone here', eq([...del.cascade].sort(), ['micrograph:gone', 'spot:s3']), J(del.cascade));
+  check('link: the delete names versions only of what is gone', eq(Object.keys(del.change.cascadeVersions).sort(), ['micrograph:gone', 'spot:s3']),
+    J(del.change.cascadeVersions));
+  applyPushResults(base, plan, plan.map((x) => ({ type: x.change.type, id: x.change.id, status: 'accepted', version: 2 })));
+  check('link: the base keeps the moved micrograph and its spots', ['micrograph:m', 'spot:s1', 'spot:s2'].every((k) => base[k]) &&
+    base['micrograph:m'].parentId === 'new' && !base['sample:old'] && !base['micrograph:gone'] && !base['spot:s3'], J(Object.keys(base)));
+  const next = planPush(base, current);
+  check('link: the next push has nothing to send', next.length === 0, J(next.map((x) => `${x.kind} ${x.key}`)));
+}
+
 console.log(failures ? `\n${failures} FAILED (${passes} passed)` : `\nALL PASSED (${passes} checks)`);
 process.exit(failures ? 1 : 0);

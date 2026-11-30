@@ -459,7 +459,11 @@ async function pushProject({ folder, client, onProgress = () => {} }) {
     ready = true;
   }
   await sidecar.saveState(folder, state);
-  const conflicts = problems.filter((p) => p.result.status === 'conflict' || p.result.status === 'deleted').length;
+  // A create the server turned down because it has the entity already is
+  // counted too: the pull that follows takes the server's state back into
+  // the base (pull.js forgottenOnServer)
+  const conflicts = problems.filter((p) => p.result.status === 'conflict' || p.result.status === 'deleted' ||
+    (p.change.op === 'create' && p.result.status === 'invalid' && p.result.reason === 'exists')).length;
   return { pushed, problems, conflicts, filesUploaded, ready, restored, refetch };
 }
 
