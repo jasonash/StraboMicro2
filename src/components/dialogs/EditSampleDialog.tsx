@@ -23,6 +23,8 @@ import {
 import { Link as LinkIcon } from '@mui/icons-material';
 import { useAppStore } from '@/store';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useSyncStore } from '@/store/useSyncStore';
+import { linkChangeBlockedReason } from '@/utils/sampleLinkGuard';
 import { getRestServerUrl } from '@/components/dialogs/PreferencesDialog';
 import { LinkStraboSampleDialog } from './LinkStraboSampleDialog';
 import {
@@ -93,6 +95,10 @@ export function EditSampleDialog({ isOpen, onClose, sample }: EditSampleDialogPr
   const project = useAppStore((state) => state.project);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const myPkey = useAuthStore((state) => state.user?.pkey);
+  // In a synced project a sample with micrographs placed on other micrographs keeps its
+  // link as it is: the change of id could not sync (src/utils/sampleLinkGuard.ts)
+  const synced = useSyncStore((s) => s.synced && s.projectId === project?.id);
+  const linkBlockedReason = linkChangeBlockedReason(sample, synced);
 
   // Collect all existing sample IDs in the project (excluding the current sample being edited)
   const existingSampleIds = useMemo(() => {
@@ -308,11 +314,11 @@ export function EditSampleDialog({ isOpen, onClose, sample }: EditSampleDialogPr
         sampleType: linkedSampleData.sampleType,
       }),
       // Update the sample ID to the server's ID when linking
-      ...(linkedSampleId && {
+      ...(linkedSampleId && !linkBlockedReason && {
         id: linkedSampleId,
       }),
       // Handle unlinking - restore a new UUID and clear server flag
-      ...(shouldUnlink && {
+      ...(shouldUnlink && !linkBlockedReason && {
         id: crypto.randomUUID(),
         existsOnServer: false,
       }),
@@ -435,11 +441,19 @@ export function EditSampleDialog({ isOpen, onClose, sample }: EditSampleDialogPr
                   </Alert>
                 )}
 
+                {/* Why the link cannot change (synced project, placed micrographs) */}
+                {linkBlockedReason && (
+                  <Alert severity="info" data-testid="sample-link-blocked">
+                    {linkBlockedReason}
+                  </Alert>
+                )}
+
                 {/* Link/Re-link button */}
                 <Button
                   variant="outlined"
                   startIcon={<LinkIcon />}
                   onClick={() => setShowLinkDialog(true)}
+                  disabled={!!linkBlockedReason}
                   fullWidth
                 >
                   {isAlreadyLinked ? 'Link to Different Sample' : 'Link Sample From StraboSamples'}
@@ -451,6 +465,7 @@ export function EditSampleDialog({ isOpen, onClose, sample }: EditSampleDialogPr
                     variant="outlined"
                     color="error"
                     onClick={handleUnlink}
+                    disabled={!!linkBlockedReason}
                     fullWidth
                   >
                     Unlink from StraboSamples
