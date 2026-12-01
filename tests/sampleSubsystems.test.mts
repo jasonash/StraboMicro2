@@ -1,7 +1,7 @@
 /**
  * Badges of a sample in the Link Sample From StraboSamples list (src/utils/sampleSubsystems.ts).
  *
- *   npm run test:sample-link-guard
+ *   npm run test:sample-subsystems
  */
 
 import { SAMPLE_SUBSYSTEM_LABELS, fieldOriginLines, subsystemsOfListedSample } from '../src/utils/sampleSubsystems.ts';

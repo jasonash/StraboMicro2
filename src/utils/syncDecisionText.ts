@@ -189,7 +189,8 @@ export function valueText(path: string[], value: unknown): ValueText {
 const REASONS: Record<string, string> = {
   parent_rejected: 'Its parent was not accepted.',
   parent_deleted: 'It belongs to something that was deleted on the server.',
-  parent_other_sample: 'A micrograph with micrographs nested under it cannot move to another sample.',
+  parent_other_sample: 'A micrograph placed on another micrograph cannot go to another sample without it.',
+  nest_includes_others: 'Micrographs other people created are placed on it, which your role cannot move.',
   exists: 'Something with the same id already exists on the server, or was deleted there.',
   not_found: 'It no longer exists on the server.',
   schema: 'The server could not read the change.',

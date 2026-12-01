@@ -413,26 +413,79 @@ app.whenReady().then(async () => {
     }
 
     // --- C. A sample whose micrographs are nested ------------------------------
-    // The server does not let a micrograph with micrographs nested under it
-    // change samples, so the moves are turned down. 2.0.64 still sent the
-    // delete of the old sample with the versions of all beneath it, and the
-    // server deleted the micrographs and their spots for everyone. Now the
-    // delete names none of them, so the server answers it with a conflict
-    // and keeps everything.
+    // The server keeps a micrograph and the micrograph it is placed on in one
+    // sample. Until 2.0.65 it turned the move of each of them down (and 2.0.64
+    // then deleted them with the old sample). Now a micrograph that changes
+    // sample takes the ones placed on it along, and the app sends one move
+    // for the bottom micrograph only.
     {
+      const idNow = () => sampleOf(disk()).id;
+      const under = (snap, sampleId, ids) => ids.every((id) => onServer(snap, 'micrograph', id)?.parentId === sampleId);
       await appEdit((p) => { Object.assign(micro(p, M2), { parentID: M1, offsetInParent: { X: 10, Y: 10 }, scaleX: 0.5, scaleY: 0.5 }); });
       const nest = await svc.push(pid, SERVER, () => {});
       check('C: nesting pushed', nest.ok && nest.conflicts === 0 && ((await state()).refused || []).length === 0, JSON.stringify(nest));
+
+      // C1: link, with an edit of the micrograph on top in the same push
+      const OLD = idNow();
       const LINKED2 = '18' + String(Date.now());
-      await appEdit((p) => { Object.assign(sampleOf(p), { id: LINKED2 }); });
+      await appEdit((p) => { Object.assign(sampleOf(p), { id: LINKED2, existsOnServer: true }); micro(p, M2).name = 'on top, renamed'; });
       const push = await svc.push(pid, SERVER, () => {});
       const stC = await state();
-      const snapC = await other.snapshot(serverPid);
-      check('C: the server still has both micrographs and the spots', [M1, M2].every((id) => onServer(snapC, 'micrograph', id)) &&
-        [S1, S2, S3].every((id) => onServer(snapC, 'spot', id)));
-      check('C: the moves are turned down and the old sample is not deleted', push.ok && push.conflicts > 0 &&
-        (stC.refused || []).length === 2 && (stC.refused || []).every((p) => p.result.reason === 'parent_other_sample') &&
-        Boolean(onServer(snapC, 'sample', LINKED_B2)) && Boolean(stC.base[`sample:${LINKED_B2}`]), JSON.stringify({ push, refused: stC.refused }).slice(0, 1500));
+      check('C1: the link of a sample with a nest is pushed, nothing is turned down', push.ok && push.conflicts === 0 && (stC.refused || []).length === 0,
+        JSON.stringify({ push, refused: stC.refused }).slice(0, 1500));
+      const snapC = await settled('C1');
+      check('C1: the server has both micrographs under the new sample, the spots, and no old sample', under(snapC, LINKED2, [M1, M2]) &&
+        [S1, S2, S3].every((id) => onServer(snapC, 'spot', id)) && !onServer(snapC, 'sample', OLD));
+      check('C1: the micrograph on top is still placed on the other and has its edit',
+        onServer(snapC, 'micrograph', M2)?.body.parentID === M1 && onServer(snapC, 'micrograph', M2)?.body.name === 'on top, renamed');
+      check('C1: this copy still has the nest', micro(disk(), M2)?.parentID === M1 && micro(disk(), M2).spots.length === 3);
+
+      // C2: unlink, then link again to the id given up
+      const UNLINKED = crypto.randomUUID();
+      await appEdit((p) => { Object.assign(sampleOf(p), { id: UNLINKED, existsOnServer: false }); });
+      const unlink = await svc.push(pid, SERVER, () => {});
+      check('C2: the unlink is pushed', unlink.ok && unlink.conflicts === 0 && ((await state()).refused || []).length === 0, JSON.stringify(unlink));
+      await appEdit((p) => { Object.assign(sampleOf(p), { id: LINKED2, existsOnServer: true }); });
+      await svc.push(pid, SERVER, () => {});
+      const snapC2 = await settled('C2');
+      check('C2: linked again, the server has the nest under that sample', under(snapC2, LINKED2, [M1, M2]) && !onServer(snapC2, 'sample', UNLINKED) &&
+        [S1, S2, S3].every((id) => onServer(snapC2, 'spot', id)));
+
+      // C3: a link and a new micrograph placed on the nest, in one push (work done offline)
+      const LINKED3 = '17' + String(Date.now());
+      const M3 = crypto.randomUUID();
+      const S4 = crypto.randomUUID();
+      for (const sub of ['images', 'compositeThumbnails']) {
+        const src = path.join(folder, sub, M2);
+        if (fs.existsSync(src)) fs.copyFileSync(src, path.join(folder, sub, M3));
+      }
+      await appEdit((p) => {
+        const top = micro(p, M2);
+        sampleOf(p).micrographs.push({ ...JSON.parse(JSON.stringify(top)), id: M3, name: 'placed on the top one', parentID: M2,
+          spots: [{ ...JSON.parse(JSON.stringify(top.spots[0])), id: S4, name: 'new spot' }] });
+        Object.assign(sampleOf(p), { id: LINKED3, existsOnServer: true });
+      });
+      const push3 = await svc.push(pid, SERVER, () => {});
+      const stC3 = await state();
+      check('C3: a link and a new micrograph on the nest go in one push', push3.ok && push3.conflicts === 0 && (stC3.refused || []).length === 0,
+        JSON.stringify({ push3, refused: stC3.refused }).slice(0, 1500));
+      const snapC3 = await settled('C3');
+      check('C3: the server has the three micrographs under the new sample and the new spot', under(snapC3, LINKED3, [M1, M2, M3]) &&
+        onServer(snapC3, 'micrograph', M3)?.body.parentID === M2 && Boolean(onServer(snapC3, 'spot', S4)) && !onServer(snapC3, 'sample', LINKED2));
+
+      // C4: another computer moves the bottom micrograph: this copy pulls the whole nest
+      const SX = crypto.randomUUID();
+      const DATASET = disk().datasets[0].id;
+      const made = await otherPush([{ op: 'create', type: 'sample', id: SX, parentType: 'dataset', parentId: DATASET, body: { id: SX, label: 'Other sample', sampleID: 'Other sample' } }]);
+      const moved = await otherPush([{ op: 'update', type: 'micrograph', id: M1, baseVersion: await v('micrograph', M1), parentType: 'sample', parentId: SX }]);
+      check('C4: the other computer moves the bottom micrograph, the server carries the two on it', made[0].status === 'accepted' && moved[0].status === 'accepted' &&
+        JSON.stringify((moved[0].carried || []).map((c) => c.id)) === JSON.stringify([M2, M3]), JSON.stringify({ made, moved }));
+      const snapC4 = await settled('C4');
+      const there = disk().datasets[0].samples.find((sm) => sm.id === SX);
+      check('C4: this copy has the whole nest in the other sample, with its spots', Boolean(there) &&
+        JSON.stringify(there.micrographs.map((mm) => mm.id).sort()) === JSON.stringify([M1, M2, M3].sort()) &&
+        there.micrographs.find((mm) => mm.id === M2).spots.length === 3 && sampleOf(disk()).micrographs.length === 0 &&
+        under(snapC4, SX, [M1, M2, M3]), JSON.stringify(disk().datasets[0].samples.map((sm) => [sm.id, (sm.micrographs || []).map((mm) => mm.id)])));
     }
   } catch (e) {
     failures++;

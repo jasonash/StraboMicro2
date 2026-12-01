@@ -7,7 +7,8 @@
  * server's answers back into the base.
  *
  * Order inside a push: creates (parents first, as explode orders them),
- * versioned updates (field changes and moves, one op per entity), deletes
+ * versioned updates (field changes and moves, one op per entity; moves of
+ * micrographs last, each taking the micrographs placed on it along), deletes
  * (only the topmost deleted entity; the server cascades to its children and
  * nested micrographs), then child order (separate, unversioned ops, so
  * ordering never conflicts and new children already exist when it applies).
@@ -128,12 +129,44 @@ function planPush(base, current, { skip = new Set() } = {}) {
     creates.push({ change, key, kind: 'create', target: { ...cur } });
   }
 
+  // A micrograph that changes sample takes the micrographs placed on it
+  // along on the server (the result lists them as carried, applyPushResults).
+  // So a micrograph that goes to the same sample as the one it is placed on
+  // sends no move of its own: alone it would be turned down, the server keeps
+  // the two in one sample. The key of the micrograph it rides with, or null.
+  const ridesWith = (key) => {
+    const cur = current.entities[key];
+    const was = base[key];
+    if (!cur || !was || cur.type !== 'micrograph') return null;
+    if (was.parentId === cur.parentId || !was.body.parentID || cur.body.parentID !== was.body.parentID) return null;
+    const upKey = `micrograph:${was.body.parentID}`;
+    const up = current.entities[upKey];
+    if (!up || !base[upKey] || base[upKey].parentId !== was.parentId || up.parentId !== cur.parentId) return null;
+    return upKey;
+  };
+  // Whether the micrograph it rides with (at any depth) is held back: then it waits too
+  const rideHeld = (key) => {
+    let up = ridesWith(key);
+    for (let guard = 0; up && guard < 1000; guard++) {
+      if (skipped.has(up)) return true;
+      up = ridesWith(up);
+    }
+    return false;
+  };
+  // Moves of micrographs go after the other updates: a carried micrograph's
+  // own edit is then answered before the move that gives it a new version
+  const micrographMoves = [];
+  const movedMicrographs = new Set();
+
   for (const key of current.order) {
     const cur = current.entities[key];
     const was = base[key];
     if (!was || skipped.has(key)) continue;
+    if (rideHeld(key)) continue;
     const fields = fieldChanges(was.body, cur.body);
-    const moved = was.parentType !== cur.parentType || was.parentId !== cur.parentId;
+    const carried = ridesWith(key) !== null;
+    const moved = !carried && (was.parentType !== cur.parentType || was.parentId !== cur.parentId);
+    if (carried || moved) movedMicrographs.add(key);
     if (Object.keys(fields).length > 0 || moved) {
       const change = { op: 'update', type: cur.type, id: cur.id, baseVersion: was.version };
       if (Object.keys(fields).length > 0) change.fields = fields;
@@ -141,9 +174,10 @@ function planPush(base, current, { skip = new Set() } = {}) {
         change.parentType = cur.parentType;
         change.parentId = cur.parentId;
       }
-      updates.push({
+      const to = carried ? was : cur;
+      (moved && cur.type === 'micrograph' ? micrographMoves : updates).push({
         change, key, kind: 'update',
-        target: { ...was, parentType: cur.parentType, parentId: cur.parentId, body: applyFields(was.body, fields) },
+        target: { ...was, parentType: to.parentType, parentId: to.parentId, body: applyFields(was.body, fields) },
       });
     }
     // Held-back children the server does not have are left out of the
@@ -235,7 +269,19 @@ function planPush(base, current, { skip = new Set() } = {}) {
     });
   }
 
-  return [...creates, ...updates, ...deletes, ...orders];
+  // A new micrograph placed on one that changes sample in this push can only
+  // be made once that one has arrived (and with it what is made beneath)
+  const late = new Set();
+  for (const c of creates) {
+    const cur = c.target;
+    const nestKey = cur.type === 'micrograph' && cur.body.parentID ? `micrograph:${cur.body.parentID}` : null;
+    const parentKey = cur.parentType ? `${cur.parentType}:${cur.parentId}` : null;
+    if ((nestKey && (movedMicrographs.has(nestKey) || late.has(nestKey))) || (parentKey && late.has(parentKey))) late.add(c.key);
+  }
+  return [
+    ...creates.filter((c) => !late.has(c.key)), ...updates, ...micrographMoves,
+    ...creates.filter((c) => late.has(c.key)), ...deletes, ...orders,
+  ];
 }
 
 /**
@@ -288,6 +334,15 @@ function applyPushResults(base, sent, results) {
       base[planned.key] = { ...planned.target, version: result.version };
     } else if (planned.kind === 'update') {
       base[planned.key] = { ...planned.target, childOrder: base[planned.key]?.childOrder ?? planned.target.childOrder, version: result.version };
+      // The micrographs placed on a moved micrograph went with it (planPush).
+      // A version that is not the next one means someone changed it in
+      // between: the pull brings that, the version stays for it
+      for (const c of Array.isArray(result.carried) ? result.carried : []) {
+        const k = `${c.type}:${c.id}`;
+        if (!base[k]) continue;
+        base[k] = { ...base[k], parentType: planned.target.parentType, parentId: planned.target.parentId };
+        if (base[k].version === c.version - 1) base[k].version = c.version;
+      }
     } else if (planned.kind === 'order') {
       if (base[planned.key]) base[planned.key] = { ...base[planned.key], childOrder: planned.target.childOrder };
     } else if (planned.kind === 'delete') {
