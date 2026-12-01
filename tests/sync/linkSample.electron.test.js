@@ -486,6 +486,74 @@ app.whenReady().then(async () => {
         JSON.stringify(there.micrographs.map((mm) => mm.id).sort()) === JSON.stringify([M1, M2, M3].sort()) &&
         there.micrographs.find((mm) => mm.id === M2).spots.length === 3 && sampleOf(disk()).micrographs.length === 0 &&
         under(snapC4, SX, [M1, M2, M3]), JSON.stringify(disk().datasets[0].samples.map((sm) => [sm.id, (sm.micrographs || []).map((mm) => mm.id)])));
+
+      // --- H. Move to Another Sample... (tree menu) ---------------------------
+      // What the app writes (src/utils/moveMicrograph.ts): the micrograph, its
+      // PPL/XPL sibling and everything placed on them leave one sample's list
+      // and join another's; a sample left empty can be deleted with the move.
+      const sampleById = (p, id) => p.datasets[0].samples.find((sm) => sm.id === id);
+      const idsIn = (p, id) => (sampleById(p, id)?.micrographs || []).map((mm) => mm.id);
+      const HOME = idNow(); // empty since C4
+      // A second bottom micrograph, the sibling of the first
+      const M4 = crypto.randomUUID();
+      for (const sub of ['images', 'compositeThumbnails']) {
+        const src = path.join(folder, sub, M1);
+        if (fs.existsSync(src)) fs.copyFileSync(src, path.join(folder, sub, M4));
+      }
+      await appEdit((p) => {
+        const there4 = sampleById(p, SX);
+        const bottom = there4.micrographs.find((mm) => mm.id === M1);
+        there4.micrographs.push({ ...JSON.parse(JSON.stringify(bottom)), id: M4, name: 'sibling', spots: [], siblingImageId: M1, isPrimarySibling: false });
+        Object.assign(bottom, { siblingImageId: M4, isPrimarySibling: true });
+      });
+      const pair = await svc.push(pid, SERVER, () => {});
+      check('H: the sibling is pushed', pair.ok && pair.conflicts === 0 && ((await state()).refused || []).length === 0, JSON.stringify(pair));
+
+      // H1: the pair and the nest move to the other sample, the emptied sample is deleted, one push
+      await appEdit((p) => {
+        const from = sampleById(p, SX);
+        const to = sampleById(p, HOME);
+        to.micrographs = [...(to.micrographs || []), ...from.micrographs];
+        p.datasets[0].samples = p.datasets[0].samples.filter((sm) => sm.id !== SX);
+      });
+      const moveAll = await svc.push(pid, SERVER, () => {});
+      const stH1 = await state();
+      check('H1: the move and the delete of the emptied sample go in one push, nothing turned down',
+        moveAll.ok && moveAll.conflicts === 0 && (stH1.refused || []).length === 0, JSON.stringify({ moveAll, refused: stH1.refused }).slice(0, 1500));
+      const snapH1 = await settled('H1');
+      check('H1: the server has all four under the sample they moved to', under(snapH1, HOME, [M1, M2, M3, M4]) &&
+        onServer(snapH1, 'micrograph', M2)?.body.parentID === M1 && onServer(snapH1, 'micrograph', M3)?.body.parentID === M2 &&
+        onServer(snapH1, 'micrograph', M4)?.body.siblingImageId === M1);
+      check('H1: the emptied sample is gone on the server, the spots are not', !onServer(snapH1, 'sample', SX) &&
+        [S1, S2, S3, S4].every((id) => Boolean(onServer(snapH1, 'spot', id))));
+      const againH1 = await svc.push(pid, SERVER, () => {});
+      check('H1: the next push has nothing to send', againH1.ok && againH1.conflicts === 0 && ((await state()).refused || []).length === 0 &&
+        againH1.pushed === 0, JSON.stringify(againH1));
+
+      // H2: one micrograph on its own moves to a new sample another computer made; its old sample stays
+      const SY = crypto.randomUUID();
+      const madeY = await otherPush([{ op: 'create', type: 'sample', id: SY, parentType: 'dataset', parentId: DATASET, body: { id: SY, label: 'Third sample', sampleID: 'Third sample' } }]);
+      check('H2: another sample is made', madeY[0].status === 'accepted', JSON.stringify(madeY));
+      await appPull();
+      // Unpair first (Unlink Sibling Image), so the sibling is a micrograph on its own
+      await appEdit((p) => {
+        for (const mm of sampleById(p, HOME).micrographs) {
+          if (mm.id === M1 || mm.id === M4) Object.assign(mm, { siblingImageId: null, isPrimarySibling: null });
+        }
+      });
+      await svc.push(pid, SERVER, () => {});
+      await appEdit((p) => {
+        const from = sampleById(p, HOME);
+        const one = from.micrographs.find((mm) => mm.id === M4);
+        from.micrographs = from.micrographs.filter((mm) => mm.id !== M4);
+        sampleById(p, SY).micrographs = [...(sampleById(p, SY).micrographs || []), one];
+      });
+      const moveOne = await svc.push(pid, SERVER, () => {});
+      check('H2: one micrograph moves, nothing turned down', moveOne.ok && moveOne.conflicts === 0 && ((await state()).refused || []).length === 0,
+        JSON.stringify(moveOne));
+      const snapH2 = await settled('H2');
+      check('H2: the server has it in the new sample and the rest where it was', under(snapH2, SY, [M4]) && under(snapH2, HOME, [M1, M2, M3]) &&
+        Boolean(onServer(snapH2, 'sample', HOME)), JSON.stringify([idsIn(disk(), HOME), idsIn(disk(), SY)]));
     }
   } catch (e) {
     failures++;
