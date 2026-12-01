@@ -330,6 +330,39 @@ async function pushProject({ folder, client, onProgress = () => {} }) {
       }),
   ];
 
+  // A create turned down because the server has this id as DELETED (a sample
+  // linked again to a StraboSamples sample it was unlinked from, an undo of
+  // a delete that was already pushed; spec v3 §6.6, 16p): the server brings
+  // it back, the pull that follows puts the restored states into the base,
+  // and what differs here then goes up as edits. One that is live there
+  // answers not_deleted and is left to that pull (pull.js forgottenOnServer).
+  let restoredOverDeleted = 0;
+  for (const p of problems) {
+    const key = `${p.change.type}:${p.change.id}`;
+    if (p.change.op !== 'create' || p.result.status !== 'invalid' || p.result.reason !== 'exists' || state.base[key]) continue;
+    if (!state.refused.some((x) => x.key === key)) continue; // went back with something above it
+    const change = { op: 'restore', type: p.change.type, id: p.change.id, cascade: true };
+    let result;
+    try {
+      const res = await client.push(pid, crypto.randomUUID(), clientId, [change]);
+      result = (res.results || [])[0] || { status: 'missing' };
+    } catch (err) {
+      if (err instanceof SyncError && err.kind === 'access_removed') throw err;
+      log.warn(`[Sync] Could not ask for ${key} back: ${err.message}`);
+      continue; // stays turned down; a later push asks again once it is edited
+    }
+    if (result.status !== 'accepted') continue;
+    // Held with what was made beneath it here, until the pull
+    const { subtreeOf } = require('./decisions');
+    const keys = subtreeOf(key, current.entities).filter((k) => k === key || !state.base[k]);
+    const back = new Set(keys);
+    state.restores = [...(state.restores || []).filter((r) => r.key !== key), { key, keys, sent: true, bases: null }];
+    state.refused = state.refused.filter((x) => !back.has(x.key));
+    restoredOverDeleted++;
+    log.info(`[Sync] ${key} was deleted on the server and is made here again: brought back there (${keys.length} item(s))`);
+    await sidecar.saveState(folder, state);
+  }
+
   // An original or thumbnail the server has but this folder lost (deleted by
   // hand, a replace from a file without images): fetched back, never
   // unref'd. Unref'ing it would take the image from every copy of the project
@@ -464,7 +497,7 @@ async function pushProject({ folder, client, onProgress = () => {} }) {
   // the base (pull.js forgottenOnServer)
   const conflicts = problems.filter((p) => p.result.status === 'conflict' || p.result.status === 'deleted' ||
     (p.change.op === 'create' && p.result.status === 'invalid' && p.result.reason === 'exists')).length;
-  return { pushed, problems, conflicts, filesUploaded, ready, restored, refetch };
+  return { pushed, problems, conflicts, filesUploaded, ready, restored: restored + restoredOverDeleted, refetch };
 }
 
 /**
