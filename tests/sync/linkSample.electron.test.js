@@ -236,6 +236,38 @@ app.whenReady().then(async () => {
       await appEdit((p) => { micro(p, M2).spots = micro(p, M2).spots.filter((x) => x.id !== GONE); });
       await svc.push(pid, SERVER, () => {});
     }
+    // --- B2. Christine's order: linked again, NO pull, then 2.0.64 forgets ------
+    // Her copy never pulled between the link and the update, so the pull that
+    // repairs it also finds its own moves of the micrographs in the feed
+    // (those are not "taken back"; the spots, unchanged since, are).
+    const LINKED_B2 = '19' + String(Date.now());
+    {
+      await appEdit((p) => { Object.assign(sampleOf(p), { id: LINKED_B2 }); });
+      const relink = await svc.push(pid, SERVER, () => {});
+      check('B2: the second link is pushed', relink.ok && relink.conflicts === 0 && ((await state()).refused || []).length === 0, JSON.stringify(relink));
+      const st = await state();
+      const moved = Object.keys(st.base).filter((k) => k.startsWith('micrograph:') || k.startsWith('spot:'));
+      for (const k of moved) delete st.base[k];
+      for (const rk of Object.keys(st.refs)) if (rk.startsWith('micrograph:')) delete st.refs[rk];
+      for (const rk of Object.keys(st.tileSources || {})) if (rk.startsWith('micrograph:')) delete st.tileSources[rk];
+      await sidecar.saveState(folder, st);
+      const turnedDown = await svc.push(pid, SERVER, () => {});
+      const refusedB2 = (await state()).refused || [];
+      check('B2: every micrograph and spot is turned down', turnedDown.ok && refusedB2.length === moved.length, JSON.stringify(refusedB2.map((p) => [p.key, p.result.reason])));
+      // 2.0.65 opens the project: push (the turned-down items wait), pull, push
+      await svc.push(pid, SERVER, () => {});
+      const repairB2 = await appPull();
+      const stB2 = await state();
+      check('B2: the pull settles every turned-down item', (stB2.refused || []).length === 0 && moved.every((k) => stB2.base[k] && stB2.base[k].version > 0),
+        JSON.stringify((stB2.refused || []).map((p) => [p.key, p.result.reason])));
+      check('B2: nothing changes here and nothing is left to decide', repairB2.changes.length === 0 &&
+        Object.keys(stB2.conflicts || {}).length === 0 && (stB2.questions || []).length === 0, JSON.stringify({ c: stB2.conflicts, q: stB2.questions }).slice(0, 800));
+      check('B2: no file this copy already has is fetched again', repairB2.downloads === 0 && Object.keys(stB2.downloads || {}).length === 0,
+        JSON.stringify(Object.keys(stB2.downloads || {})));
+      check('B2: the files the server has are known again', [M1, M2].every((id) => stB2.refs[`micrograph:${id}|image`]), JSON.stringify(Object.keys(stB2.refs)));
+      const quietB2 = await svc.push(pid, SERVER, () => {});
+      check('B2: the copy is in step again', quietB2.ok && quietB2.pushed === 0 && quietB2.conflicts === 0 && ((await state()).refused || []).length === 0, JSON.stringify(quietB2));
+    }
     // --- C. A sample whose micrographs are nested ------------------------------
     // The server does not let a micrograph with micrographs nested under it
     // change samples, so the moves are turned down. 2.0.64 still sent the
@@ -256,7 +288,7 @@ app.whenReady().then(async () => {
         [S1, S2, S3].every((id) => onServer(snapC, 'spot', id)));
       check('C: the moves are turned down and the old sample is not deleted', push.ok && push.conflicts > 0 &&
         (stC.refused || []).length === 2 && (stC.refused || []).every((p) => p.result.reason === 'parent_other_sample') &&
-        Boolean(onServer(snapC, 'sample', LINKED)) && Boolean(stC.base[`sample:${LINKED}`]), JSON.stringify({ push, refused: stC.refused }).slice(0, 1500));
+        Boolean(onServer(snapC, 'sample', LINKED_B2)) && Boolean(stC.base[`sample:${LINKED_B2}`]), JSON.stringify({ push, refused: stC.refused }).slice(0, 1500));
     }
   } catch (e) {
     failures++;
