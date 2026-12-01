@@ -51,3 +51,53 @@ export function fieldOriginLines(sample: { field_origins?: SampleFieldOrigin[] |
   }
   return out;
 }
+
+/** The parts of a project the picker needs to say which sample holds a link */
+export interface LinkHolderDataset {
+  samples?: Array<{
+    id: string;
+    sampleID?: string | null;
+    name?: string | null;
+    label?: string | null;
+    micrographs?: Array<{ name?: string | null }> | null;
+  }> | null;
+}
+
+/** At most this many micrograph names are spelled out for a sample that holds a link */
+const HOLDER_MICROGRAPH_NAMES = 2;
+
+/**
+ * The samples of this project a StraboSamples sample cannot be linked to again, by id, each with
+ * the line the picker shows under that row: "Linked to another sample in this project: AP-585E
+ * (micrograph AP585E-contact)". A project cannot hold two samples with one id, so such a row
+ * cannot be picked; the line says which sample has it (two samples of one name are told apart by
+ * their micrographs). exceptSampleId = the sample being edited, which is not "another sample".
+ */
+export function linkHoldersById(
+  datasets: LinkHolderDataset[] | null | undefined,
+  exceptSampleId?: string,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const dataset of datasets ?? []) {
+    for (const sample of dataset.samples ?? []) {
+      if (sample.id === exceptSampleId) continue;
+      const name = [sample.sampleID, sample.name, sample.label]
+        .find((value): value is string => typeof value === 'string' && value.trim().length > 0)
+        ?.trim();
+      const micrographs = (sample.micrographs ?? [])
+        .map((micrograph) => micrograph.name?.trim() ?? '')
+        .filter((micrographName) => micrographName.length > 0);
+      const shown = micrographs.slice(0, HOLDER_MICROGRAPH_NAMES);
+      const more = micrographs.length - shown.length;
+      let detail = '';
+      if (shown.length > 0) {
+        const names = more > 0
+          ? `${shown.join(', ')} and ${more} more`
+          : shown.join(' and ');
+        detail = ` (${micrographs.length === 1 ? 'micrograph' : 'micrographs'} ${names})`;
+      }
+      out.set(String(sample.id), `Linked to another sample in this project: ${name ?? 'a sample with no name'}${detail}`);
+    }
+  }
+  return out;
+}
