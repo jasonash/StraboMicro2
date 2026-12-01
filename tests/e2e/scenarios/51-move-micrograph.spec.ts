@@ -3,7 +3,8 @@
  * Christine's two samples of one name, 2026-12-01). The dialog says what
  * moves, lists the other samples, and offers to delete the sample the move
  * leaves empty. One undo step. One copy, not synced (the sync side is
- * npm run test:link-sample part H).
+ * npm run test:link-sample part H; that a micrograph placed on another
+ * cannot move alone is in npm run test:move-micrograph).
  */
 
 import { test, expect } from '../lib/test';
@@ -37,7 +38,9 @@ test('a micrograph moves to another sample; the emptied sample can go with it; U
   const before = await layout(ana);
 
   await ana.caption('three-dot menu of the micrograph: Move to Another Sample...');
-  const row = ana.page.getByText(names.micrograph, { exact: true }).first().locator('xpath=../..');
+  // The tree names a micrograph that is not placed on another "<name> (Reference)"
+  const treeName = `${names.micrograph} (Reference)`;
+  const row = ana.page.getByText(treeName, { exact: true }).first().locator('xpath=../..');
   await row.locator('button:has([data-testid="MoreVertIcon"])').first().click();
   await ana.page.getByRole('menuitem', { name: 'Move to Another Sample...' }).click();
   const dialog = ana.page.getByRole('dialog', { name: 'Move to Another Sample' });
@@ -73,7 +76,7 @@ test('a micrograph moves to another sample; the emptied sample can go with it; U
     expect(after.some(([name]) => name === names.sample)).toBe(false);
   }
   // Shown in the tree under the sample it moved to (opened by the move)
-  await expect(ana.page.getByText(names.micrograph, { exact: true }).first()).toBeVisible();
+  await expect(ana.page.getByText(treeName, { exact: true }).first()).toBeVisible();
 
   await ana.caption('Undo: one step puts the micrograph back and the sample with it');
   await ana.page.waitForTimeout(600);
@@ -81,25 +84,4 @@ test('a micrograph moves to another sample; the emptied sample can go with it; U
   await expect.poll(() => layout(ana)).toEqual(before);
   await ana.menu('Edit', 'Redo');
   await expect.poll(() => layout(ana)).toEqual(after);
-});
-
-test('a micrograph placed on another has no Move to Another Sample', async ({ launch, project }) => {
-  const p = await project('E2E Move Micrograph Placed');
-  const ana = await launch('Ana', ACCOUNTS.ana, { login: false });
-  await openSmz(ana, p.smzPath, p.id);
-  await viewMicrograph(ana, p.micrographId);
-  const placed = await ana.state(new Function('e', `
-    const p = e.app.getState().project;
-    for (const d of p.datasets || []) for (const s of d.samples || []) for (const m of s.micrographs || []) {
-      if (m.parentID && m.isPrimarySibling !== false) return m.name;
-    }
-    return null;`) as never) as string | null;
-  test.skip(placed === null, 'the test project has no micrograph placed on another');
-  if (placed === null) return;
-  // Open the parent rows so the placed micrograph is in the tree
-  const row = ana.page.getByText(placed, { exact: true }).first().locator('xpath=../..');
-  if (!(await row.isVisible().catch(() => false))) test.skip(true, 'the placed micrograph is not shown in the tree');
-  await row.locator('button:has([data-testid="MoreVertIcon"])').first().click();
-  await expect(ana.page.getByRole('menuitem', { name: 'Delete Micrograph' })).toBeVisible();
-  await expect(ana.page.getByRole('menuitem', { name: 'Move to Another Sample...' })).toHaveCount(0);
 });
