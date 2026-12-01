@@ -144,6 +144,7 @@ import { affineRealScale, repairAffineScales, setScaleWithCascade } from '@/util
 import { repairSpotGeometryTypes } from '@/utils/spotGeometryType';
 import { NO_SPOT_FILTER, type SpotFilter } from '@/utils/spotDataSections';
 import type { AnalysisHome } from '@/utils/savedGrainAnalyses';
+import { moveMicrographToSample as moveMicrographInProject } from '@/utils/moveMicrograph';
 
 /**
  * Repairs for projects saved by earlier versions, when a project is opened or the session
@@ -492,6 +493,12 @@ interface AppState {
   /** Delete several micrographs (with their descendants and PPL/XPL siblings) at once - single undo step */
   deleteMicrographs: (ids: string[]) => void;
   reorderMicrographs: (sampleId: string, parentId: string | null, orderedIds: string[]) => void;
+  /**
+   * Move a micrograph to another sample, with its PPL/XPL sibling and everything placed on them
+   * (src/utils/moveMicrograph.ts). deleteEmptySource also removes the sample the move leaves
+   * with no micrographs. One undo step. Returns false when nothing could move.
+   */
+  moveMicrographToSample: (micrographId: string, targetSampleId: string, deleteEmptySource: boolean) => boolean;
 
   // ========== CRUD: SPOT ==========
   addSpot: (micrographId: string, spot: Spot) => void;
@@ -1868,6 +1875,35 @@ export const useAppStore = create<AppState>()(
               ...projectIndexes(newProject),
             };
           }),
+
+          moveMicrographToSample: (micrographId, targetSampleId, deleteEmptySource) => {
+            let done = false;
+            set((state) => {
+              if (!state.project) return state;
+
+              const newProject = structuredClone(state.project);
+              const outcome = moveMicrographInProject(newProject, micrographId, targetSampleId, deleteEmptySource);
+              if (!outcome) return state;
+              done = true;
+              if (outcome.sourceDeleted) dropDeadMemberIds(newProject);
+
+              // Show where it went: the target sample is opened in the tree
+              const expandedSamples = new Set(state.expandedSamples);
+              expandedSamples.add(outcome.toSampleId);
+              if (outcome.sourceDeleted) expandedSamples.delete(outcome.fromSampleId);
+
+              return {
+                project: newProject,
+                isDirty: true,
+                expandedSamples: Array.from(expandedSamples),
+                activeSampleId: state.activeSampleId === outcome.fromSampleId && outcome.sourceDeleted
+                  ? outcome.toSampleId
+                  : state.activeSampleId,
+                ...projectIndexes(newProject),
+              };
+            });
+            return done;
+          },
 
           reorderMicrographs: (sampleId, parentId, orderedIds) => set((state) => {
             if (!state.project) return state;
