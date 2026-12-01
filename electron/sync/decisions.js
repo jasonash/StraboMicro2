@@ -208,8 +208,9 @@ function geometryPreview(local, theirs, fields, lookup) {
 }
 
 /**
- * A stored author for the dialog: name, time, and whether it is this account
- * (then the change came from another computer of mine).
+ * A stored author for the dialog: name, time, whether it is this account,
+ * and whether this very copy pushed the change (here); this account and not
+ * here = another computer of mine.
  * @param {unknown} by
  * @param {number} me - This copy's account pkey
  */
@@ -218,6 +219,7 @@ function authorForDialog(by, me) {
   return {
     name: typeof by.name === 'string' ? by.name : '',
     me: Number(by.pkey) === Number(me),
+    here: Number(by.pkey) === Number(me) && by.here === true,
     at: typeof by.at === 'string' ? by.at : null,
   };
 }

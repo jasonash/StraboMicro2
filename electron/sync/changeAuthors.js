@@ -11,7 +11,8 @@ const { valueAt, sameContent } = require('./merge');
 const { deepEqual } = require('../deepEqual');
 
 /**
- * @typedef {{ pkey: number, name: string, at: string | null }} ChangeAuthor
+ * @typedef {{ pkey: number, name: string, at: string | null, here?: boolean }} ChangeAuthor
+ *   here: the change was pushed by this very copy (pull.js marks such entries)
  */
 
 /** null and undefined are both "absent" (as in merge.js). */
@@ -30,7 +31,10 @@ function sameValue(a, b) {
 function authorOf(e) {
   const u = e && e.user;
   if (!u || !(Number(u.pkey) > 0)) return null;
-  return { pkey: Number(u.pkey), name: typeof u.name === 'string' ? u.name.trim() : '', at: typeof e.at === 'string' ? e.at : null };
+  return {
+    pkey: Number(u.pkey), name: typeof u.name === 'string' ? u.name.trim() : '', at: typeof e.at === 'string' ? e.at : null,
+    ...(e.here === true ? { here: true } : {}),
+  };
 }
 
 /**

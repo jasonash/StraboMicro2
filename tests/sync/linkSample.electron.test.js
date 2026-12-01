@@ -373,6 +373,45 @@ app.whenReady().then(async () => {
         JSON.stringify(snapF.entities.filter((e) => e.type !== 'spot').map((e) => [e.type, e.id, e.parentId])));
     }
 
+    // --- G. This copy's own change comes back: "on this computer" ---------------
+    // The feed names the push of every change and the copy remembers its own
+    // pushes, so a delete it pushed itself is not called "another computer"
+    // (same account); one from another computer of the account still is.
+    {
+      const beforeState = await state();
+      const beforeProject = fs.readFileSync(path.join(folder, 'project.json'), 'utf8');
+      await appEdit((p) => { micro(p, M2).spots = micro(p, M2).spots.filter((s) => s.id !== S3); });
+      const del = await svc.push(pid, SERVER, () => {});
+      check('G: the delete is pushed', del.ok && del.conflicts === 0, JSON.stringify(del));
+      // The copy's record of the server falls behind (as a restored folder would), with an edit of that spot
+      const after = await state();
+      await sidecar.saveState(folder, { ...beforeState, myPushes: after.myPushes });
+      fs.writeFileSync(path.join(folder, 'project.json'), beforeProject);
+      await appEdit((p) => { micro(p, M2).spots.find((s) => s.id === S3).name = 'Edited after my own delete'; });
+      await appPull();
+      const qHere = (await svc.listDecisions(pid)).questions.find((q) => q.key === `spot:${S3}`);
+      check('G: the question says this account, on this computer', qHere && qHere.kind === 'theirs_deleted' && qHere.by.length === 1 &&
+        qHere.by[0].me === true && qHere.by[0].here === true, JSON.stringify(qHere));
+      const dec = await svc.decide(pid, { kind: 'question', key: `spot:${S3}`, answer: 'restore' });
+      if (dec.ok) await svc.decideCommit(pid, dec.decisionId);
+      await svc.push(pid, SERVER, () => {});
+      const snapG = await settled('G');
+      check('G: Restore with my changes brings the spot back with the edit', onServer(snapG, 'spot', S3)?.body.name === 'Edited after my own delete');
+
+      // The same from another computer of the account
+      const gone = await otherPush([{ op: 'delete', type: 'spot', id: S3, baseVersion: await v('spot', S3) }]);
+      check('G: another computer of the account deletes the spot', gone[0].status === 'accepted', JSON.stringify(gone));
+      await appEdit((p) => { micro(p, M2).spots.find((s) => s.id === S3).name = 'Edited after the other delete'; });
+      await appPull();
+      const qOther = (await svc.listDecisions(pid)).questions.find((q) => q.key === `spot:${S3}`);
+      check('G: that question says this account, not this computer', qOther && qOther.by.length === 1 && qOther.by[0].me === true && !qOther.by[0].here,
+        JSON.stringify(qOther));
+      const dec2 = await svc.decide(pid, { kind: 'question', key: `spot:${S3}`, answer: 'restore' });
+      if (dec2.ok) await svc.decideCommit(pid, dec2.decisionId);
+      await svc.push(pid, SERVER, () => {});
+      await settled('G (other computer)');
+    }
+
     // --- C. A sample whose micrographs are nested ------------------------------
     // The server does not let a micrograph with micrographs nested under it
     // change samples, so the moves are turned down. 2.0.64 still sent the

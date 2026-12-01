@@ -250,7 +250,9 @@ async function pushProject({ folder, client, onProgress = () => {} }) {
     if (r.sent) continue;
     const sep = r.key.indexOf(':');
     const change = { op: 'restore', type: r.key.slice(0, sep), id: r.key.slice(sep + 1), cascade: true };
-    const res = await client.push(pid, crypto.randomUUID(), clientId, [change]);
+    const restoreId = crypto.randomUUID();
+    sidecar.rememberPush(state, restoreId);
+    const res = await client.push(pid, restoreId, clientId, [change]);
     const result = (res.results || [])[0] || { status: 'missing' };
     if (result.status === 'invalid' && result.reason === 'not_deleted' && state.base[r.key]) {
       // Someone restored it already and a pull brought it here: no restore
@@ -286,6 +288,7 @@ async function pushProject({ folder, client, onProgress = () => {} }) {
   for (const batch of batchPush(planned)) {
     const pushId = crypto.randomUUID();
     state.outgoingPush = { pushId, planned: batch };
+    sidecar.rememberPush(state, pushId);
     await sidecar.saveState(folder, state);
     onProgress({ phase: 'push', count: batch.length });
     let res;
@@ -344,7 +347,9 @@ async function pushProject({ folder, client, onProgress = () => {} }) {
     const change = { op: 'restore', type: p.change.type, id: p.change.id, cascade: true };
     let result;
     try {
-      const res = await client.push(pid, crypto.randomUUID(), clientId, [change]);
+      const restoreId = crypto.randomUUID();
+      sidecar.rememberPush(state, restoreId);
+      const res = await client.push(pid, restoreId, clientId, [change]);
       result = (res.results || [])[0] || { status: 'missing' };
     } catch (err) {
       if (err instanceof SyncError && err.kind === 'access_removed') throw err;
