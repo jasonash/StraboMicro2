@@ -46,7 +46,7 @@ import {
   type SpineSampleSummary,
   type SpineSampleRecord,
 } from '@/services/straboSamplesApi';
-import { SAMPLE_SUBSYSTEM_LABELS, subsystemsOfListedSample } from '@/utils/sampleSubsystems';
+import { SAMPLE_SUBSYSTEM_LABELS, fieldOriginLines, subsystemsOfListedSample } from '@/utils/sampleSubsystems';
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -143,7 +143,7 @@ export function LinkStraboSampleDialog({
     const query = searchText.trim().toLowerCase();
     if (!query) return samples;
     return samples.filter((sample) => {
-      const haystack = [sample.name, sample.igsn, sample.description, sample.id]
+      const haystack = [sample.name, sample.igsn, sample.description, sample.id, ...fieldOriginLines(sample)]
         .filter((value): value is string => typeof value === 'string' && value.length > 0)
         .join(' ')
         .toLowerCase();
@@ -210,6 +210,7 @@ export function LinkStraboSampleDialog({
           const isCurrent = currentSampleId !== undefined && String(sample.id) === currentSampleId;
           const disabled = isCollaborated || alreadyLinked || isCurrent || selecting !== null;
           const subsystems = subsystemsOfListedSample(sample);
+          const origins = fieldOriginLines(sample);
           const suffix = isCurrent ? ' (this sample)' : alreadyLinked ? ' (already linked)' : '';
           return (
             <ListItemButton
@@ -220,10 +221,16 @@ export function LinkStraboSampleDialog({
             >
               <ListItemText
                 primary={sampleDisplayName(sample) + suffix}
-                secondary={isCollaborated ? COLLABORATED_HINT : sampleSecondaryText(sample)}
-                slotProps={{
-                  secondary: isCollaborated ? { sx: { fontStyle: 'italic' } } : undefined
-                }}
+                secondary={
+                  <>
+                    <Box component="span" sx={{ display: 'block', fontStyle: isCollaborated ? 'italic' : undefined }}>
+                      {isCollaborated ? COLLABORATED_HINT : sampleSecondaryText(sample)}
+                    </Box>
+                    {origins.map((line) => (
+                      <Box component="span" key={line} sx={{ display: 'block' }}>{line}</Box>
+                    ))}
+                  </>
+                }
               />
               {subsystems.length > 0 && (
                 <Stack direction="row" spacing={0.5} sx={{ ml: 1, flexShrink: 0 }}>
