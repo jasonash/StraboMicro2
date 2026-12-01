@@ -23,6 +23,7 @@ import { Link as LinkIcon } from '@mui/icons-material';
 import { useAppStore } from '@/store';
 import { useAuthStore } from '@/store/useAuthStore';
 import { LinkStraboSampleDialog } from './LinkStraboSampleDialog';
+import { linkHoldersById } from '@/utils/sampleSubsystems';
 import {
   mapSpineSampleToLocal,
   isFieldLinked,
@@ -79,17 +80,8 @@ export function NewSampleDialog({ isOpen, onClose, datasetId }: NewSampleDialogP
   const project = useAppStore((state) => state.project);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
 
-  // Collect all existing sample IDs in the project to prevent duplicate linking
-  const existingSampleIds = useMemo(() => {
-    const ids = new Set<string>();
-    if (!project?.datasets) return ids;
-    for (const dataset of project.datasets) {
-      for (const sample of dataset.samples || []) {
-        ids.add(sample.id);
-      }
-    }
-    return ids;
-  }, [project]);
+  // The samples of the project: a StraboSamples sample one of them has cannot be picked
+  const linkHolders = useMemo(() => linkHoldersById(project?.datasets), [project]);
 
   const updateField = (field: keyof SampleFormData, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -438,7 +430,7 @@ export function NewSampleDialog({ isOpen, onClose, datasetId }: NewSampleDialogP
         open={showLinkDialog}
         onClose={() => setShowLinkDialog(false)}
         onSelectSample={handleLinkedSampleSelect}
-        existingSampleIds={existingSampleIds}
+        linkHolders={linkHolders}
       />
     </Dialog>
   );

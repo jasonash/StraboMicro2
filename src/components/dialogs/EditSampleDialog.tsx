@@ -25,6 +25,7 @@ import { useAppStore } from '@/store';
 import { useAuthStore } from '@/store/useAuthStore';
 import { getRestServerUrl } from '@/components/dialogs/PreferencesDialog';
 import { LinkStraboSampleDialog } from './LinkStraboSampleDialog';
+import { linkHoldersById } from '@/utils/sampleSubsystems';
 import {
   mapSpineSampleToLocal,
   isFieldLinked,
@@ -94,19 +95,11 @@ export function EditSampleDialog({ isOpen, onClose, sample }: EditSampleDialogPr
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const myPkey = useAuthStore((state) => state.user?.pkey);
 
-  // Collect all existing sample IDs in the project (excluding the current sample being edited)
-  const existingSampleIds = useMemo(() => {
-    const ids = new Set<string>();
-    if (!project?.datasets) return ids;
-    for (const dataset of project.datasets) {
-      for (const s of dataset.samples || []) {
-        if (s.id !== sample?.id) {
-          ids.add(s.id);
-        }
-      }
-    }
-    return ids;
-  }, [project, sample?.id]);
+  // The other samples of the project: a StraboSamples sample one of them has cannot be picked
+  const linkHolders = useMemo(
+    () => linkHoldersById(project?.datasets, sample?.id),
+    [project, sample?.id],
+  );
 
   // Track if sample is already linked to server (and not being unlinked)
   const isAlreadyLinked = sample?.existsOnServer === true && !shouldUnlink;
@@ -603,7 +596,7 @@ export function EditSampleDialog({ isOpen, onClose, sample }: EditSampleDialogPr
         open={showLinkDialog}
         onClose={() => setShowLinkDialog(false)}
         onSelectSample={handleLinkedSampleSelect}
-        existingSampleIds={existingSampleIds}
+        linkHolders={linkHolders}
         currentSampleId={sample?.id}
       />
     </Dialog>

@@ -89,6 +89,7 @@
     "test:composite-refresh": "rolldown -c tests/sync/rolldown.test.config.mjs && node node_modules/.cache/sync-tests/compositeRefresh.test.mjs",
     "test:sync-chip": "rolldown -c tests/sync/rolldown.test.config.mjs && node node_modules/.cache/sync-tests/syncChipState.test.mjs",
     "test:member-cleanup": "rolldown -c tests/sync/rolldown.test.config.mjs && node node_modules/.cache/sync-tests/memberCleanup.test.mjs",
+    "test:move-micrograph": "rolldown -c tests/sync/rolldown.test.config.mjs && node node_modules/.cache/sync-tests/moveMicrograph.test.mjs",
     "test:permissions": "rolldown -c tests/sync/rolldown.test.config.mjs && node node_modules/.cache/sync-tests/permissions.test.mjs",
     "test:activity-feed": "rolldown -c tests/sync/rolldown.test.config.mjs && node node_modules/.cache/sync-tests/activityFeed.test.mjs",
     "test:parked-review": "rolldown -c tests/sync/rolldown.test.config.mjs && node node_modules/.cache/sync-tests/parkedReview.test.mjs",

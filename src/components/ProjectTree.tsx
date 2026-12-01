@@ -67,6 +67,8 @@ import { EditDatasetDialog } from './dialogs/EditDatasetDialog';
 import { EditProjectDialog } from './dialogs/EditProjectDialog';
 import { ConfirmDialog } from './dialogs/ConfirmDialog';
 import { AddMicrographToGroupsDialog } from './dialogs/AddMicrographToGroupsDialog';
+import { MoveMicrographDialog } from './dialogs/MoveMicrographDialog';
+import { moveUnitOf, sampleOfMicrograph } from '@/utils/moveMicrograph';
 import { EditMicrographDialog } from './dialogs/metadata/EditMicrographDialog';
 import { EditMicrographLocationDialog } from './dialogs/EditMicrographLocationDialog';
 import PlaceChildrenDialog from './dialogs/PlaceChildrenDialog';
@@ -383,6 +385,8 @@ export function ProjectTree() {
   // How many the by-hand run started with; 0 when no run is going (dialogs show "2 of 4")
   const [byHandTotal, setByHandTotal] = useState(0);
   const [placeOnlyIds, setPlaceOnlyIds] = useState<string[] | undefined>(undefined);
+  // Move to Another Sample... (a micrograph that is not placed on another)
+  const [moveMicrographId, setMoveMicrographId] = useState<string | null>(null);
   const [showAddToGroups, setShowAddToGroups] = useState(false);
   const [addToGroupsMicrograph, setAddToGroupsMicrograph] = useState<MicrographMetadata | null>(
     null
@@ -1459,6 +1463,22 @@ export function ProjectTree() {
               Delete unplaced children...
             </MenuItem>
           )}
+          {/* Move to Another Sample: only a micrograph that is not placed on another; what
+              moves with it (sibling, everything placed on them) must all be mine to change */}
+          {isReference && (() => {
+            const unit = moveUnitOf(sampleOfMicrograph(project, micrograph.id)?.sample, micrograph.id);
+            return (
+              <MenuItem
+                disabled={!unit || !unit.micrographs.every((m) => may('micrograph', m.id))}
+                onClick={() => {
+                  setMoveMicrographId(micrograph.id);
+                  setMicrographOptionsAnchor({ ...micrographOptionsAnchor, [micrograph.id]: null });
+                }}
+              >
+                Move to Another Sample...
+              </MenuItem>
+            );
+          })()}
           {deleteMicrographItem}
           {/* PPL/XPL Sibling Pairing - only for PPL/XPL image types */}
           {polarizedRole(micrograph.imageType) && (
@@ -2126,6 +2146,17 @@ export function ProjectTree() {
           }}
           micrographId={editingMicrographId}
         />
+        </EditingScope>
+      )}
+
+      {/* Move to Another Sample Dialog */}
+      {moveMicrographId && (
+        <EditingScope target={{ type: 'micrograph', id: moveMicrographId }}>
+          <MoveMicrographDialog
+            open
+            onClose={() => setMoveMicrographId(null)}
+            micrographId={moveMicrographId}
+          />
         </EditingScope>
       )}
 
