@@ -227,7 +227,7 @@ export function LinkStraboSampleDialog({
                       {isCollaborated ? COLLABORATED_HINT : sampleSecondaryText(sample)}
                     </Box>
                     {origins.map((line) => (
-                      <Box component="span" key={line} sx={{ display: 'block' }}>{line}</Box>
+                      <Box component="span" key={line} sx={{ display: 'block', mt: 0.25, color: 'text.primary', fontWeight: 500 }}>{line}</Box>
                     ))}
                   </>
                 }
