@@ -15,6 +15,9 @@
  * two samples of one name can be told apart: the one a Micro upload put
  * there and the one from StraboField. The sample being edited is listed as
  * "(this sample)" and cannot be picked: picking it changed nothing.
+ *
+ * A sample that another sample of this project is linked to cannot be picked
+ * either (one id, one sample per project): its row says which sample has it.
  */
 
 import { useState, useEffect, useMemo } from 'react';
@@ -57,8 +60,11 @@ interface LinkStraboSampleDialogProps {
   onClose: () => void;
   /** Called with the full spine record when the user picks a sample */
   onSelectSample: (record: SpineSampleRecord) => void;
-  /** Sample IDs already linked in the project (to prevent duplicates) */
-  existingSampleIds?: Set<string>;
+  /**
+   * Samples of this project that cannot be linked to again, by id, each with the
+   * line shown under its row (linkHoldersById in src/utils/sampleSubsystems.ts)
+   */
+  linkHolders?: Map<string, string>;
   /** Id of the sample being edited: listed as "(this sample)", not selectable */
   currentSampleId?: string;
 }
@@ -96,7 +102,7 @@ export function LinkStraboSampleDialog({
   open,
   onClose,
   onSelectSample,
-  existingSampleIds,
+  linkHolders,
   currentSampleId,
 }: LinkStraboSampleDialogProps) {
   const [loading, setLoading] = useState(false);
@@ -206,8 +212,9 @@ export function LinkStraboSampleDialog({
       <List sx={{ maxHeight: 400, overflow: 'auto' }}>
         {filteredSamples.map((sample) => {
           const isCollaborated = myPkey != null && String(sample.userpkey) !== String(myPkey);
-          const alreadyLinked = existingSampleIds?.has(String(sample.id)) ?? false;
           const isCurrent = currentSampleId !== undefined && String(sample.id) === currentSampleId;
+          const holderLine = isCurrent ? undefined : linkHolders?.get(String(sample.id));
+          const alreadyLinked = holderLine !== undefined;
           const disabled = isCollaborated || alreadyLinked || isCurrent || selecting !== null;
           const subsystems = subsystemsOfListedSample(sample);
           const origins = fieldOriginLines(sample);
@@ -229,6 +236,9 @@ export function LinkStraboSampleDialog({
                     {origins.map((line) => (
                       <Box component="span" key={line} sx={{ display: 'block', mt: 0.25, color: 'text.primary', fontWeight: 500 }}>{line}</Box>
                     ))}
+                    {holderLine !== undefined && (
+                      <Box component="span" data-testid="link-holder" sx={{ display: 'block', mt: 0.25, color: 'text.primary', fontWeight: 500 }}>{holderLine}</Box>
+                    )}
                   </>
                 }
               />
