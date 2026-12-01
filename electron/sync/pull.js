@@ -209,6 +209,10 @@ async function preparePull({ folder, client, onProgress = () => {} }) {
 
   const merged = mergeProject(base, mine, theirs, { held: sidecar.heldKeys(state) });
 
+  // Changes this very copy pushed (they come back when its record of the
+  // server is behind): the dialog says "on this computer", not "another"
+  const myPushes = new Set(state.myPushes || []);
+  for (const e of entries) if (typeof e.pushId === 'string' && myPushes.has(e.pushId)) e.here = true;
   // Who made each change (shown in the decisions dialog); my own restores are not theirs
   const credited = byEntity(entries.filter((e) => !(e.op === 'restore' && restoring.has(entityKey(e.type, e.id)))), entityKey);
 

@@ -208,8 +208,9 @@ function geometryPreview(local, theirs, fields, lookup) {
 }
 
 /**
- * A stored author for the dialog: name, time, and whether it is this account
- * (then the change came from another computer of mine).
+ * A stored author for the dialog: name, time, whether it is this account,
+ * and whether this very copy pushed the change (here); this account and not
+ * here = another computer of mine.
  * @param {unknown} by
  * @param {number} me - This copy's account pkey
  */
@@ -218,6 +219,7 @@ function authorForDialog(by, me) {
   return {
     name: typeof by.name === 'string' ? by.name : '',
     me: Number(by.pkey) === Number(me),
+    here: Number(by.pkey) === Number(me) && by.here === true,
     at: typeof by.at === 'string' ? by.at : null,
   };
 }
@@ -297,6 +299,54 @@ function queueDownloads(state, folder, keys) {
 }
 
 /**
+ * Changes that remove the given entities with everything beneath them here,
+ * EXCEPT what the server has somewhere else: an entity the base knows under
+ * another parent was only moved in here (a sample linked to StraboSamples
+ * takes a new id, and its micrographs move to it), so it goes back to where
+ * the server has it, with all beneath it and with the edits made here. A
+ * parent deleted here meanwhile comes back as the server has it. Removing
+ * the new sample must never delete micrographs and spots (Christine,
+ * 2026-12-01).
+ * @param {string[]} rootKeys
+ * @param {Record<string, object>} entities - explode() of the project
+ * @param {Record<string, object>} base
+ * @returns {object[]}
+ */
+function removalChanges(rootKeys, entities, base) {
+  const doomed = new Set();
+  for (const root of rootKeys) for (const k of subtreeOf(root, entities)) doomed.add(k);
+  const roots = new Set(rootKeys);
+  const changes = [];
+  const broughtBack = new Set();
+  // Parents first, so a moved micrograph is found before its spots
+  for (const k of [...doomed].sort((x, y) => DEPTH[entities[x].type] - DEPTH[entities[y].type])) {
+    if (!doomed.has(k) || roots.has(k)) continue;
+    const local = entities[k];
+    const was = base[k];
+    if (!was || !was.parentType) continue;
+    const home = entityKey(was.parentType, was.parentId);
+    if (home === entityKey(local.parentType, local.parentId) || doomed.has(home)) continue;
+    // Its home, and what is above that, as far as it was deleted here
+    const missing = [];
+    for (let up = home, guard = 0; up && !entities[up] && !broughtBack.has(up) && guard < 10; guard++) {
+      if (!base[up]) {
+        throw new Error('This cannot be undone here: an item in it is on the server in a place this copy no longer knows. Use Sync Now and try again.');
+      }
+      missing.push(up);
+      up = base[up].parentType ? entityKey(base[up].parentType, base[up].parentId) : '';
+    }
+    for (const up of missing.reverse()) {
+      broughtBack.add(up);
+      changes.push({ key: up, before: null, after: stripVersion(base[up]) });
+    }
+    changes.push({ key: k, before: local, after: { ...local, parentType: was.parentType, parentId: was.parentId } });
+    for (const below of subtreeOf(k, entities)) doomed.delete(below);
+  }
+  for (const k of doomed) changes.push({ key: k, before: entities[k], after: null });
+  return changes;
+}
+
+/**
  * @typedef {{ kind: 'conflict', key: string, choices: Record<string, 'mine' | 'theirs'> }
  *   | { kind: 'question', key: string, answer: 'restore' | 'delete' | 'keep_deleted' | 'bring_back' }
  *   | { kind: 'refused', key: string, answer: 'discard' }} Decision
@@ -339,7 +389,8 @@ async function prepareDecision(folder, decision) {
     const fits = q.kind === 'theirs_deleted' ? ['restore', 'delete'] : ['keep_deleted', 'bring_back'];
     if (!fits.includes(decision.answer)) throw new Error(`"${decision.answer}" does not answer this question`);
     if (decision.answer === 'delete') {
-      for (const k of q.keys) if (current.entities[k]) changes.push({ key: k, before: current.entities[k], after: null });
+      // What was only moved into it here goes back to where the server has it
+      changes.push(...removalChanges(q.keys.filter((k) => current.entities[k]), current.entities, state.base));
     } else if (decision.answer === 'bring_back') {
       for (const k of q.keys) {
         if (current.entities[k] || !state.base[k]) continue;
@@ -360,8 +411,9 @@ async function prepareDecision(folder, decision) {
       else delete after.childOrder;
       if (!sameContent(local, after)) changes.push({ key, before: local, after });
     } else if (local) {
-      // New here and turned down: removed with everything beneath it
-      for (const k of subtreeOf(key, current.entities)) changes.push({ key: k, before: current.entities[k], after: null });
+      // New here and turned down: removed with everything made beneath it;
+      // what was moved into it goes back to where the server has it
+      changes.push(...removalChanges([key], current.entities, state.base));
     } else if (was) {
       // Deleted here and turned down: back with what was deleted with it
       const missing = Object.fromEntries(Object.entries(state.base).filter(([k]) => !current.entities[k]));

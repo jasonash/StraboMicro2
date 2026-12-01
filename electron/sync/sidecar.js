@@ -136,6 +136,21 @@ async function createHashIndex(projectFolder) {
 }
 
 /**
+ * Note a push this copy is about to send (mutates state; the caller saves
+ * it). The feed names the push of every change, so a pull can tell this
+ * computer's own change from one made with the same account on another
+ * computer (the decisions dialog said "on another computer" for both;
+ * Christine, 2026-12-01). The newest 500 are kept.
+ * @param {SyncState} state
+ * @param {string} pushId
+ */
+function rememberPush(state, pushId) {
+  const list = Array.isArray(state.myPushes) ? state.myPushes.filter((x) => x !== pushId) : [];
+  list.push(pushId);
+  state.myPushes = list.slice(-500);
+}
+
+/**
  * Entities held from pushes: unresolved conflicts and delete questions
  * (spec v3 §4.6); they keep the local values until the user decides.
  * @param {SyncState} state
@@ -250,4 +265,4 @@ function reconcileDecisions(state, current) {
   return changed;
 }
 
-module.exports = { syncDir, newState, loadState, saveState, createHashIndex, heldKeys, stillRefused, reconcileDecisions, FORMAT_VERSION };
+module.exports = { syncDir, newState, loadState, saveState, createHashIndex, heldKeys, rememberPush, stillRefused, reconcileDecisions, FORMAT_VERSION };
