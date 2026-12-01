@@ -455,8 +455,10 @@ type SyncGeometryPreview =
 interface SyncAuthor {
   /** Full name from the account; '' when the server has none */
   name: string;
-  /** This account: the change came from another computer of mine */
+  /** This account: the change came from another computer of mine, unless here */
   me: boolean;
+  /** This account AND this very copy pushed it (its record of the server was behind) */
+  here?: boolean;
   /** When the server took it (ISO) */
   at: string | null;
 }

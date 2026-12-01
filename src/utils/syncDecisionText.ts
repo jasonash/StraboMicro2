@@ -189,7 +189,8 @@ export function valueText(path: string[], value: unknown): ValueText {
 const REASONS: Record<string, string> = {
   parent_rejected: 'Its parent was not accepted.',
   parent_deleted: 'It belongs to something that was deleted on the server.',
-  parent_other_sample: 'A micrograph with micrographs nested under it cannot move to another sample.',
+  parent_other_sample: 'A micrograph placed on another micrograph cannot go to another sample without it.',
+  nest_includes_others: 'Micrographs other people created are placed on it, which your role cannot move.',
   exists: 'Something with the same id already exists on the server, or was deleted there.',
   not_found: 'It no longer exists on the server.',
   schema: 'The server could not read the change.',
@@ -213,16 +214,19 @@ export function refusedReason(item: SyncRefusedItem): string {
 /** The same person (or nobody), so one "Keep all" button can name them. */
 function sameAuthor(a: SyncAuthor | undefined, b: SyncAuthor | undefined): boolean {
   if (!a || !b) return !a && !b;
-  return a.me === b.me && (a.me || a.name === b.name);
+  return a.me === b.me && (a.me ? Boolean(a.here) === Boolean(b.here) : a.name === b.name);
 }
 
 function possessive(name: string): string {
   return `${name}'s`;
 }
 
-/** Column heading of their side: "Fred Smith's", "You, on another computer", or "Theirs" (no name stored). */
+/**
+ * Column heading of their side: "Fred Smith's", "You, on another computer", "You, earlier on this
+ * computer" (this copy's own change came back from the server), or "Theirs" (no name stored).
+ */
 export function theirSideLabel(by: SyncAuthor | undefined): string {
-  if (by?.me) return 'You, on another computer';
+  if (by?.me) return by.here ? 'You, earlier on this computer' : 'You, on another computer';
   if (by?.name) return possessive(by.name);
   return 'Theirs';
 }
@@ -231,7 +235,7 @@ export function theirSideLabel(by: SyncAuthor | undefined): string {
 export function keepAllTheirsLabel(authors: Array<SyncAuthor | undefined>): string {
   const first = authors[0];
   if (authors.length === 0 || !authors.every((a) => sameAuthor(a, first))) return 'Keep all theirs';
-  if (first?.me) return 'Keep all from your other computer';
+  if (first?.me) return first.here ? 'Keep all from earlier' : 'Keep all from your other computer';
   if (first?.name) return `Keep all ${possessive(first.name)}`;
   return 'Keep all theirs';
 }
@@ -252,9 +256,12 @@ export function changedAtLabel(at: string | null | undefined, now: Date = new Da
   return `changed ${date}, ${time}`;
 }
 
-/** "Fred Smith", "Fred Smith and Ann Lee", "Fred Smith, Ann Lee and 2 others"; this account = "you (on another computer)". */
+/**
+ * "Fred Smith", "Fred Smith and Ann Lee", "Fred Smith, Ann Lee and 2 others"; this account =
+ * "you (on another computer)", or "you (earlier on this computer)" for this copy's own change.
+ */
 function peopleList(by: SyncAuthor[]): string {
-  const names = by.map((b) => (b.me ? 'you (on another computer)' : b.name)).filter(Boolean);
+  const names = by.map((b) => (b.me ? (b.here ? 'you (earlier on this computer)' : 'you (on another computer)') : b.name)).filter(Boolean);
   if (names.length === 0) return '';
   if (names.length === 1) return names[0];
   if (names.length <= 3) return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
@@ -269,7 +276,7 @@ export function questionText(item: SyncQuestionItem): string {
     const n = item.localChanges;
     const who = by[0];
     const deleted = who?.me
-      ? `You deleted ${what} on another computer.`
+      ? (who.here ? `You deleted ${what} earlier on this computer.` : `You deleted ${what} on another computer.`)
       : who?.name
         ? `${who.name} deleted ${what}.`
         : `They deleted ${what}.`;
@@ -278,6 +285,7 @@ export function questionText(item: SyncQuestionItem): string {
   const n = item.theirChanges;
   const items = `${n} ${n === 1 ? 'item' : 'items'}`;
   const onlyMe = by.length > 0 && by.every((b) => b.me);
+  if (onlyMe && by.every((b) => b.here)) return `You deleted ${what}. You changed ${items} in it earlier on this computer.`;
   if (onlyMe) return `You deleted ${what}. You changed ${items} in it on another computer since.`;
   const people = peopleList(by);
   return `You deleted ${what}. ${people ? capitalize(people) : 'They'} changed ${items} in it since.`;

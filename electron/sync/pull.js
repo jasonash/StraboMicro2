@@ -209,6 +209,10 @@ async function preparePull({ folder, client, onProgress = () => {} }) {
 
   const merged = mergeProject(base, mine, theirs, { held: sidecar.heldKeys(state) });
 
+  // Changes this very copy pushed (they come back when its record of the
+  // server is behind): the dialog says "on this computer", not "another"
+  const myPushes = new Set(state.myPushes || []);
+  for (const e of entries) if (typeof e.pushId === 'string' && myPushes.has(e.pushId)) e.here = true;
   // Who made each change (shown in the decisions dialog); my own restores are not theirs
   const credited = byEntity(entries.filter((e) => !(e.op === 'restore' && restoring.has(entityKey(e.type, e.id)))), entityKey);
 
@@ -404,6 +408,8 @@ async function commitPull({ folder, pending }) {
 
   // Refs (what the server has) and the files to fetch
   const adoptedKeys = new Set(pending.adopted || []);
+  /** @type {Awaited<ReturnType<typeof sidecar.createHashIndex>> | null} Made when a file here must be compared */
+  let hashes = null;
   state.refs = state.refs || {};
   state.downloads = state.downloads || {};
   for (const [key, entityRefs] of Object.entries(pending.refs)) {
@@ -427,9 +433,17 @@ async function commitPull({ folder, pending }) {
       // Taken back, not new: the file this copy has is the one it sent (a
       // different one goes up with the next push), so nothing is fetched
       if (target && adoptedKeys.has(key) && fs.existsSync(target)) continue;
+      // The file here is already the one the server has (a copy 2.0.64 made
+      // forget what it had sent, whose moves arrive with the feed): not fetched
+      if (target && fs.existsSync(target)) {
+        if (!hashes) hashes = await sidecar.createHashIndex(folder);
+        const here = await hashes.hash(path.relative(folder, target)).catch(() => null);
+        if (here === sha) continue;
+      }
       if (target) state.downloads[rk] = sha;
     }
   }
+  if (hashes) await hashes.save();
 
   state.authors = { ...(state.authors || {}), ...(pending.authors || {}) };
   for (const [key, s] of pending.theirs) if (s === null) delete state.authors[key];

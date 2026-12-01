@@ -27,3 +27,27 @@ export function subsystemsOfListedSample(sample: SampleSubsystemFlags): SampleSu
   if (sample.has_experimental_data === true) out.push('experimental');
   return out;
 }
+
+/** Where a sample was collected in StraboField (sent with include_field_origins=1) */
+export interface SampleFieldOrigin {
+  project_name?: string | null;
+  dataset_name?: string | null;
+}
+
+/**
+ * One line per StraboField project and dataset a listed sample comes from, so two samples
+ * with the same name can be told apart: "StraboField: <project> / <dataset>". Empty when the
+ * server sends none (an older server, or a sample that is not in StraboField).
+ */
+export function fieldOriginLines(sample: { field_origins?: SampleFieldOrigin[] | null }): string[] {
+  const out: string[] = [];
+  for (const origin of Array.isArray(sample.field_origins) ? sample.field_origins : []) {
+    const names = [origin?.project_name, origin?.dataset_name]
+      .filter((name): name is string => typeof name === 'string' && name.trim().length > 0)
+      .map((name) => name.trim());
+    if (names.length === 0) continue;
+    const line = `${SAMPLE_SUBSYSTEM_LABELS.field}: ${names.join(' / ')}`;
+    if (!out.includes(line)) out.push(line);
+  }
+  return out;
+}

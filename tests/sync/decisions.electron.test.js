@@ -295,32 +295,33 @@ app.whenReady().then(async () => {
       (await status()).pending === 0 && (await status()).questions === 0, JSON.stringify({ bo, status: await status() }));
 
     // --- Turned down: held until edited, then discarded ---------------------------------------
-    // M1 has M2 nested in it; moving it to another sample is not allowed
+    // M2 is placed on M1; moving it to another sample without M1 is not allowed
+    // (M1 itself could go: the server then takes M2 along)
     const SAMPLE2 = crypto.randomUUID();
     await appEdit((p) => {
       const s0 = p.datasets[0].samples[0];
       const s2 = { ...JSON.parse(JSON.stringify(s0)), id: SAMPLE2, name: 'Second sample', label: 'Second sample', micrographs: [] };
-      s2.micrographs.push(s0.micrographs.find((m) => m.id === M1));
-      s0.micrographs = s0.micrographs.filter((m) => m.id !== M1);
+      s2.micrographs.push(s0.micrographs.find((m) => m.id === M2));
+      s0.micrographs = s0.micrographs.filter((m) => m.id !== M2);
       p.datasets[0].samples.push(s2);
     });
     const rf = await push();
     const stF = await sidecar.loadState(folder);
     check('the move is turned down and recorded with the entity as it was', rf.ok && rf.notAccepted === 1 && stF.refused.length === 1 &&
-      stF.refused[0].key === KM1 && stF.refused[0].local && stF.refused[0].local.parentId === SAMPLE2, JSON.stringify(stF.refused));
+      stF.refused[0].key === KM2 && stF.refused[0].local && stF.refused[0].local.parentId === SAMPLE2, JSON.stringify(stF.refused));
     const rf2 = await push();
     const stF2 = await status();
     check('a turned-down change is not sent again', rf2.ok && rf2.pushed === 0 && rf2.notAccepted === 0 && stF2.refused === 1 &&
       stF2.pending === 0, JSON.stringify({ rf2, stF2 }));
     L = await svc.listDecisions(pid);
-    check('list: the turned-down change with its reason', L.ok && L.refused.length === 1 && L.refused[0].key === KM1 &&
+    check('list: the turned-down change with its reason', L.ok && L.refused.length === 1 && L.refused[0].key === KM2 &&
       L.refused[0].reason === 'parent_other_sample' && L.refused[0].op === 'update', JSON.stringify(L.refused));
     await appEdit((p) => { p.datasets[0].samples[1].micrographs[0].notes = 'edited after refusal'; });
     const rf3 = await push();
     check('an edit since sends it again (turned down again)', rf3.ok && rf3.notAccepted === 1, JSON.stringify(rf3));
-    const dsc = await appDecide({ kind: 'refused', key: KM1, answer: 'discard' });
-    const m1back = micro(disk(), M1);
-    check('discard: back to the server\'s version, in its sample', dsc.ok && m1back && m1back.notes === 'their notes' &&
+    const dsc = await appDecide({ kind: 'refused', key: KM2, answer: 'discard' });
+    const m2home = micro(disk(), M2);
+    check('discard: back to the server\'s version, in its sample', dsc.ok && m2home && m2home.notes === 'their micrograph notes' &&
       disk().datasets[0].samples[1].micrographs.length === 0, JSON.stringify(dsc.changes.map((c) => c.key)));
     const rf4 = await push();
     check('discarded: nothing turned down, nothing waiting', rf4.ok && rf4.notAccepted === 0 && (await status()).refused === 0 &&
