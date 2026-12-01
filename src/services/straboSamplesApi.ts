@@ -17,7 +17,7 @@
 
 import { authenticatedFetch, getAccessToken, useAuthStore } from '@/store/useAuthStore';
 import { getRestServerUrl } from '@/components/dialogs/PreferencesDialog';
-import { SAMPLE_SUBSYSTEM_LABELS } from '@/utils/sampleSubsystems';
+import { SAMPLE_SUBSYSTEM_LABELS, type SampleFieldOrigin } from '@/utils/sampleSubsystems';
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -45,6 +45,8 @@ export interface SpineSampleSummary {
   has_field_data?: boolean | null;
   has_micro_data?: boolean | null;
   has_experimental_data?: boolean | null;
+  /** StraboField project and dataset of each spot the sample is linked to (sent with include_field_origins=1) */
+  field_origins?: SampleFieldOrigin[] | null;
 }
 
 /** The Field samples[] sub-object, preserved verbatim in field_data (snake_case) */
@@ -111,7 +113,7 @@ async function readApiError(response: Response): Promise<string> {
  * The list is complete; the endpoint has no pagination or filtering yet.
  */
 export async function fetchMySamples(): Promise<SpineSampleSummary[]> {
-  const url = `${getRestServerUrl()}/samplesjwtdb/mysamples?include_subsystem_flags=1`;
+  const url = `${getRestServerUrl()}/samplesjwtdb/mysamples?include_subsystem_flags=1&include_field_origins=1`;
   const response = await authenticatedFetch(url);
   if (!response.ok) {
     throw new Error(`Failed to load samples: ${await readApiError(response)}`);

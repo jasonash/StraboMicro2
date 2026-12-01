@@ -404,6 +404,8 @@ async function commitPull({ folder, pending }) {
 
   // Refs (what the server has) and the files to fetch
   const adoptedKeys = new Set(pending.adopted || []);
+  /** @type {Awaited<ReturnType<typeof sidecar.createHashIndex>> | null} Made when a file here must be compared */
+  let hashes = null;
   state.refs = state.refs || {};
   state.downloads = state.downloads || {};
   for (const [key, entityRefs] of Object.entries(pending.refs)) {
@@ -427,9 +429,17 @@ async function commitPull({ folder, pending }) {
       // Taken back, not new: the file this copy has is the one it sent (a
       // different one goes up with the next push), so nothing is fetched
       if (target && adoptedKeys.has(key) && fs.existsSync(target)) continue;
+      // The file here is already the one the server has (a copy 2.0.64 made
+      // forget what it had sent, whose moves arrive with the feed): not fetched
+      if (target && fs.existsSync(target)) {
+        if (!hashes) hashes = await sidecar.createHashIndex(folder);
+        const here = await hashes.hash(path.relative(folder, target)).catch(() => null);
+        if (here === sha) continue;
+      }
       if (target) state.downloads[rk] = sha;
     }
   }
+  if (hashes) await hashes.save();
 
   state.authors = { ...(state.authors || {}), ...(pending.authors || {}) };
   for (const [key, s] of pending.theirs) if (s === null) delete state.authors[key];
