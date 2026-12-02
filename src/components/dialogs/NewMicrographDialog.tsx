@@ -74,6 +74,7 @@ import { originalPlacement, orientedSize, type MosaicOriginal } from '@/services
 import type { RectanglePlacement } from '@/services/autoPlace/placementFields';
 import { ImageStitcherDialog } from './ImageStitcherDialog';
 import { DiscardMosaicDialog } from './DiscardMosaicDialog';
+import { showMatchingHalf } from '@/hooks/usePlacementParent';
 import {
   isQuarterTurn,
   IDENTITY_ORIENTATION,
@@ -442,6 +443,12 @@ export const NewMicrographDialog: React.FC<NewMicrographDialogProps> = ({
 
   // Determine if this is an associated micrograph (has a parent) or reference (no parent)
   const isAssociated = parentMicrographId !== null;
+
+  // On a PPL/XPL pair the placement screens start on the half that shows this image's kind of
+  // view (an XPL image opens on the XPL); set when the type is picked, the switch stays the user's
+  useEffect(() => {
+    if (isOpen && parentMicrographId) showMatchingHalf(parentMicrographId, formData.imageType);
+  }, [isOpen, parentMicrographId, formData.imageType]);
 
   // Get project from store to access existing micrographs
   const project = useAppStore((state) => state.project);
@@ -3452,6 +3459,7 @@ export const NewMicrographDialog: React.FC<NewMicrographDialogProps> = ({
           detailPath={formData.micrographFilePath}
           detailWidth={formData.micrographWidth}
           detailHeight={formData.micrographHeight}
+          detailImageType={formData.imageType}
           initialOpacity={formData.opacity}
           onOutcome={(autoPlacement) => setFormData((prev) => ({ ...prev, autoPlacement }))}
           onOpacityChange={handleOpacityChange}

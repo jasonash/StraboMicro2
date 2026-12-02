@@ -306,3 +306,92 @@ test('New Associated Micrograph with the synthetic test set: a turned BSE placed
   expect(saved?.rotation).toBeCloseTo(want.rotation, 6);
   expect(Math.abs((saved?.scale ?? 0) - want.pxPerCm) / want.pxPerCm).toBeLessThan(1e-6);
 });
+
+test('Place automatically on a PPL/XPL pair: an XPL close-up is found on the XPL and saved on the PPL; 3-Point Registration opens on the XPL for it', async ({ launch, runDir }) => {
+  // Claire, Strabo-Micro#69: the matcher only looked at the PPL, so an XPL close-up could not be placed
+  const { makePairTestProject } = await import('../../makePairTestProject.mts');
+  const t = await makePairTestProject(`${runDir}/pairset`);
+  // The same rock seen in XPL: 3 times finer, turned 20 degrees
+  const closeup = t.set.closeups.find((c) => c.file === 'Closeup_01_XPL.jpg');
+  if (!closeup) throw new Error('Closeup_01_XPL missing from the test set');
+  const truth = closeup.truth;
+  const detailPath = closeup.path;
+  const scale = Math.hypot(truth[0], truth[3]);
+  const cx = truth[0] * (BSE_W / 2) + truth[1] * (BSE_H / 2) + truth[2];
+  const cy = truth[3] * (BSE_W / 2) + truth[4] * (BSE_H / 2) + truth[5];
+  // The import stores an image narrower than 2000 px at 2000 px wide, so the scale is per stored pixel
+  const want = { X: cx - (BSE_W * scale) / 2, Y: cy - (BSE_H * scale) / 2, rotation: 20, pxPerCm: 10000 / (scale * BSE_W / 2000) };
+
+  const ana = await launch('Ana', ACCOUNTS.ana, { login: false });
+  await openSmz(ana, t.smzPath, t.projectId);
+
+  await ana.caption('Section A PPL + > Add Associated Micrograph: an XPL close-up, Cross Polarized Light, Place automatically on parent');
+  await ana.page.getByText('Section A PPL (Reference)', { exact: true }).locator('xpath=../..')
+    .locator('button:has([data-testid="AddIcon"])').first().click();
+  await ana.page.getByRole('menuitem', { name: 'Add Associated Micrograph' }).click();
+  const dialog = ana.page.getByRole('dialog', { name: 'New Associated Micrograph' });
+  const next = dialog.getByRole('button', { name: 'Next' });
+  const pick = async (combo: string, option: string) => {
+    await dialog.getByRole('combobox', { name: new RegExp(`^${combo}`) }).click();
+    await ana.page.getByRole('option', { name: option, exact: true }).click();
+  };
+  await ana.answerDialog({ kind: 'open', filePaths: [detailPath] });
+  await dialog.getByRole('button', { name: 'Browse...' }).click();
+  await next.click(); // Load Associated Micrograph
+  await next.click(); // Image Rotation
+  await pick('Instrument Type', 'Optical Microscopy');
+  await pick('Image Type', 'Cross Polarized Light');
+  await next.click(); // Instrument & Image Information
+  await next.click(); // Instrument Data
+  await dialog.getByLabel(/^Name/).fill('XPL detail');
+  await next.click(); // Micrograph Metadata
+  await dialog.getByText('Place automatically on parent', { exact: true }).click();
+  await next.click(); // Location Method
+
+  await ana.caption('found on the XPL image; the check screen shows the XPL behind the overlay');
+  const found = dialog.getByTestId('auto-place-found');
+  await expect(found).toBeVisible({ timeout: 180_000 });
+  await expect(found).toHaveAttribute('data-half', 'XPL');
+  await expect(found).toContainText('Found it on the XPL image');
+  const canvas = dialog.getByTestId('placement-canvas');
+  await expect(canvas).toHaveAttribute('data-frame-width', '2048', { timeout: 60_000 });
+  await expect(canvas).toHaveAttribute('data-showing', 'XPL');
+
+  await dialog.getByRole('button', { name: 'Finish' }).click();
+  await expect(dialog).toBeHidden({ timeout: 60_000 });
+  const saved = await ana.state(new Function('e', `
+    for (const d of e.app.getState().project?.datasets ?? []) for (const s of d.samples ?? [])
+      for (const m of s.micrographs ?? []) if (m.name === 'XPL detail') return { parentID: m.parentID, offset: m.offsetInParent,
+        rotation: m.rotation, scale: m.scalePixelsPerCentimeter, type: m.placementType ?? null };
+    return null;`) as never) as unknown as { parentID: string; offset: { X: number; Y: number }; rotation: number; scale: number; type: string | null } | null;
+  // Saved on the PPL, in PPL pixels (the XPL file is 0.9 of its size): within 1 % of the footprint's diagonal
+  const diagonal = Math.hypot(BSE_W, BSE_H) * scale;
+  expect(saved?.parentID).toBe(t.pplId);
+  expect(saved?.type).toBeNull();
+  expect(Math.hypot((saved?.offset.X ?? 0) - want.X, (saved?.offset.Y ?? 0) - want.Y)).toBeLessThan(diagonal * 0.01);
+  expect(Math.abs((saved?.rotation ?? 0) - want.rotation)).toBeLessThan(0.5);
+  expect(Math.abs((saved?.scale ?? 0) - want.pxPerCm) / want.pxPerCm).toBeLessThan(0.01);
+
+  await ana.caption('Edit Micrograph Location > 3-Point Registration: on the XPL; switched to PPL, cancelled, opened again: XPL again');
+  const edit = ana.page.getByRole('dialog', { name: 'Edit Micrograph Location' });
+  const toggle = ana.page.getByTestId('placement-backdrop-toggle');
+  const openThreePoint = async () => {
+    await ana.page.getByText('XPL detail', { exact: true }).locator('xpath=../..')
+      .locator('button:has([data-testid="MoreVertIcon"])').first().click();
+    await ana.page.getByRole('menuitem', { name: 'Edit Micrograph Location' }).click();
+    await edit.getByRole('radio', { name: '3-Point Registration' }).check();
+    await edit.getByRole('button', { name: 'Next' }).click();
+    await edit.getByRole('button', { name: 'Start 3-Point Registration' }).click();
+    await expect(toggle).toBeVisible({ timeout: 30_000 });
+  };
+  await openThreePoint();
+  await expect(toggle).toHaveAttribute('data-showing', 'XPL');
+  await ana.page.getByTestId('placement-backdrop-parent').click();
+  await expect(toggle).toHaveAttribute('data-showing', 'PPL');
+  await ana.page.getByRole('button', { name: 'Cancel' }).first().click();
+  await expect(toggle).toBeHidden();
+  await edit.getByRole('button', { name: 'Cancel' }).click();
+  await expect(edit).toBeHidden();
+  await openThreePoint();
+  await expect(toggle).toHaveAttribute('data-showing', 'XPL');
+});

@@ -8,6 +8,9 @@
  *   docs/drop-to-place-design.md D6): affine tiles are baked as 3-Point Registration does, a
  *   preview shows the footprint, and "Adjust points" opens the registration with three points set.
  * - Ambiguous or no match: says so and offers to place by hand.
+ *
+ * A parent that is half of a PPL/XPL pair is looked at in both views (pairPlacement.ts); the
+ * check screens then show the half the image was found on.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -15,7 +18,9 @@ import { Alert, Button, LinearProgress, Stack, Typography } from '@mui/material'
 import { useAppStore } from '@/store';
 import { useLatest } from '@/hooks/useLatest';
 import { findMicrographById } from '@/store/helpers';
-import { bakeAffineOutcome, mustPlaceAffine, placeAutomatically, type AutoPlaceResult } from '@/services/autoPlace/autoPlace';
+import { bakeAffineOutcome, createPlacer, mustPlaceAffine, placeOnPair, type PairPlaceResult } from '@/services/autoPlace/autoPlace';
+import { matchingHalf, noMatchText, onHalfText, placementHalves, showsSecondary } from '@/services/autoPlace/pairPlacement';
+import { usePlacementBackdropStore } from '@/hooks/usePlacementParent';
 import { rectangleFields, type AutoPlacementOutcome, type RectanglePlacement } from '@/services/autoPlace/placementFields';
 import PlacementCanvas from './PlacementCanvas';
 import { AffineRegistrationModal } from './AffineRegistrationModal';
@@ -31,6 +36,8 @@ interface AutoPlacementPanelProps {
   detailPath: string;
   detailWidth: number;
   detailHeight: number;
+  /** The image's type, when known: an XPL image is looked for on the XPL half of a pair first */
+  detailImageType?: string | null;
   initialOpacity?: number;
   /** null while matching, or when nothing usable was found */
   onOutcome: (outcome: AutoPlacementOutcome | null) => void;
@@ -41,7 +48,7 @@ interface AutoPlacementPanelProps {
 type Phase =
   | { name: 'matching'; step: string; percent: number }
   | { name: 'baking' }
-  | { name: 'done'; result: AutoPlaceResult }
+  | { name: 'done'; result: PairPlaceResult }
   | { name: 'failed'; message: string };
 
 const AutoPlacementPanel: React.FC<AutoPlacementPanelProps> = ({
@@ -49,6 +56,7 @@ const AutoPlacementPanel: React.FC<AutoPlacementPanelProps> = ({
   detailPath,
   detailWidth,
   detailHeight,
+  detailImageType,
   initialOpacity = 1,
   onOutcome,
   onOpacityChange,
@@ -72,7 +80,7 @@ const AutoPlacementPanel: React.FC<AutoPlacementPanelProps> = ({
     onOutcomeRef.current(null);
 
     const run = async () => {
-      const { project } = useAppStore.getState();
+      const { project, micrographIndex } = useAppStore.getState();
       const parent = findMicrographById(project, parentMicrographId);
       if (!project || !parent?.imagePath || !window.api) {
         setPhase({ name: 'failed', message: 'The parent micrograph or its image was not found.' });
@@ -91,20 +99,30 @@ const AutoPlacementPanel: React.FC<AutoPlacementPanelProps> = ({
       const mustBeAffine = mustPlaceAffine(project, parentMicrographId);
       setForcedAffine(mustBeAffine);
 
-      const placing = placeAutomatically(
+      const halves = placementHalves(parent, (id) => micrographIndex.get(id), detailImageType);
+      const placer = createPlacer();
+      cancelRun = placer.close;
+      const result = await placeOnPair(
+        placer,
         { path: detailPath, width: detailWidth, height: detailHeight },
-        { path: fullParentPath, width: parentWidth, height: parentHeight },
+        halves,
+        folders.images,
+        { width: parentWidth, height: parentHeight },
         (step, percent) => {
           if (!cancelled) setPhase({ name: 'matching', step, percent });
         },
-      );
-      cancelRun = placing.cancel;
-      const result = await placing.promise;
+      ).finally(() => placer.close());
       if (cancelled) return;
       if (!result.appMatrix || result.status === 'none' || result.status === 'ambiguous') {
+        // Placing by hand starts on the half that shows the same kind of view
+        const start = matchingHalf(halves, detailImageType);
+        if (start) usePlacementBackdropStore.getState().setShowSecondary(showsSecondary(start));
         setPhase({ name: 'done', result });
         return;
       }
+      // The check screens show the half the image was found on
+      if (result.isPair) usePlacementBackdropStore.getState().setShowSecondary(showsSecondary(result.half));
+      setParentPath(`${folders.images}/${result.half.micrograph.imagePath || result.half.micrograph.id}`);
       if (result.kind === 'rectangle' && !mustBeAffine) {
         const fields = rectangleFields(result.appMatrix, detailWidth, detailHeight);
         setRectangle(fields);
@@ -131,7 +149,7 @@ const AutoPlacementPanel: React.FC<AutoPlacementPanelProps> = ({
       cancelled = true;
       cancelRun?.();
     };
-  }, [parentMicrographId, detailPath, detailWidth, detailHeight, attempt, onOutcomeRef]);
+  }, [parentMicrographId, detailPath, detailWidth, detailHeight, detailImageType, attempt, onOutcomeRef]);
 
   const handleCanvasChange = useCallback(
     (offsetX: number, offsetY: number, rotation: number, scaleX?: number) => {
@@ -187,29 +205,29 @@ const AutoPlacementPanel: React.FC<AutoPlacementPanelProps> = ({
     return (
       <Stack spacing={2}>
         {result.status === 'none' ? (
-          <Alert severity="info">
-            No match found. Automatic placement works best when both images show the same kind of view
-            (PPL on PPL, XPL on XPL) and the image is no more than about 8 times finer than its parent.
-          </Alert>
+          <Alert severity="info" data-testid="auto-place-no-match">{noMatchText(result.tried)}</Alert>
         ) : (
           <Alert severity="warning">
             This image fits more than one place on the parent (a repeating pattern), so it was not placed.
           </Alert>
         )}
-        <Typography variant="body2">Place it by hand instead:</Typography>
+        <Typography variant="body2">
+          Place it by hand instead{result.tried.length > 1 ? ' (the PPL | XPL switch there shows either image of the pair)' : ''}:
+        </Typography>
         {handOptions}
       </Stack>
     );
   }
 
+  const onHalf = onHalfText(result.half, result.isPair);
   const confidence =
     result.status === 'placed' ? (
-      <Alert severity="success">
-        Found it ({result.inliers} matching features). Check the position and adjust it if needed.
+      <Alert severity="success" data-testid="auto-place-found" data-half={result.half.label}>
+        Found it{onHalf} ({result.inliers} matching features). Check the position and adjust it if needed.
       </Alert>
     ) : (
-      <Alert severity="warning">
-        Low confidence, please check: only {result.inliers} features matched. Compare the overlay with the
+      <Alert severity="warning" data-testid="auto-place-found" data-half={result.half.label}>
+        Low confidence, please check: only {result.inliers} features matched{onHalf}. Compare the overlay with the
         parent before you finish.
       </Alert>
     );

@@ -336,6 +336,22 @@ export interface CropTruth extends CropSpec {
   micaShare: number;
 }
 
+export interface CloseupSpec {
+  file: string;
+  view: 'ppl' | 'xpl';
+  /** World px, or 'mica': where BSE_05 (biotite and opaques) was cut, since a PPL view of quartz + feldspar shows nothing to match */
+  center: [number, number] | 'mica';
+  deg: number;
+  mag: number;
+}
+
+/** Optical close-ups of the same rock, 3 times finer than the PPL */
+export const CLOSEUPS: CloseupSpec[] = [
+  { file: 'Closeup_01_XPL.jpg', view: 'xpl', center: [1500, 1200], deg: 20, mag: 3 },
+  { file: 'Closeup_02_XPL_turned.jpg', view: 'xpl', center: [2600, 1700], deg: -35, mag: 3 },
+  { file: 'Closeup_03_PPL.jpg', view: 'ppl', center: 'mica', deg: 10, mag: 3 },
+];
+
 export interface PairTestSet {
   dir: string;
   ppl: string;
@@ -343,6 +359,8 @@ export interface PairTestSet {
   pplSize: { width: number; height: number };
   xplSize: { width: number; height: number };
   crops: Array<CropTruth & { path: string }>;
+  /** truth: close-up px -> PPL px */
+  closeups: Array<CloseupSpec & { path: string; truth: Affine }>;
 }
 
 /** A spot in the world for each crop: mica crops in mica bands, qf crops well away from any */
@@ -425,14 +443,29 @@ export async function writePairTestSet(dir: string, seed = 2026): Promise<PairTe
     });
   }
 
+  // Optical close-ups for Place automatically on a pair (Strabo-Micro#69): found on the half that
+  // shows the same kind of view, never on the other
+  const closeDir = path.join(dir, 'Closeups');
+  fs.mkdirSync(closeDir, { recursive: true });
+  const closeups: PairTestSet['closeups'] = [];
+  for (const c of CLOSEUPS) {
+    const [cx, cy] = c.center === 'mica' ? centers.get('BSE_05_mica_turned.tif') ?? [WORLD_W / 2, WORLD_H / 2] : c.center;
+    const m = cropMatrix(cx, cy, c.deg, c.mag, BSE_W, BSE_H);
+    const file = path.join(closeDir, c.file);
+    await sharp(render(rock, c.view, m, BSE_W, BSE_H), { raw: { width: BSE_W, height: BSE_H, channels: 3 } })
+      .blur(0.7).jpeg({ quality: 92 }).toFile(file);
+    closeups.push({ ...c, path: file, truth: m });
+  }
+
   const set: PairTestSet = {
-    dir, ppl, xpl, pplSize: { width: WORLD_W, height: WORLD_H }, xplSize: { width: xw, height: xh }, crops,
+    dir, ppl, xpl, pplSize: { width: WORLD_W, height: WORLD_H }, xplSize: { width: xw, height: xh }, crops, closeups,
   };
   fs.writeFileSync(path.join(dir, 'truth.json'), JSON.stringify({
     about: 'Synthetic PPL/XPL pair + BSE images (tests/siblingPairFixtures.mts). truth: BSE pixel -> PPL pixel, [a, b, tx, c, d, ty]: x\' = a x + b y + tx, y\' = c x + d y + ty.',
     seed, pplScalePixelsPerCentimeter: PPL_SCALE,
     ppl: path.basename(ppl), xpl: path.basename(xpl), pplSize: set.pplSize, xplSize: set.xplSize,
     crops: crops.map(({ path: p, ...c }) => ({ ...c, file: `BSE/${path.basename(p)}` })),
+    closeups: closeups.map(({ path: p, ...c }) => ({ ...c, file: `Closeups/${path.basename(p)}` })),
   }, null, 2));
   return set;
 }
@@ -443,5 +476,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
   const t0 = Date.now();
   const set = await writePairTestSet(dir);
   console.log(`Wrote ${set.ppl}, ${set.xpl} and ${set.crops.length} BSE images in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  console.log(`  and ${set.closeups.length} optical close-ups in Closeups/`);
   for (const c of set.crops) console.log(`  ${c.file.padEnd(24)} ${c.region.padEnd(9)} mica/opaque share ${(c.micaShare * 100).toFixed(1)} %`);
 }
