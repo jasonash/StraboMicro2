@@ -12,6 +12,7 @@ import { getMicrographAncestorChain } from '@/store/helpers';
 import type { GrayImage, PlacementResult, Rect } from './placementMatch';
 import type { FromWorker, ToWorker } from './placeWorker';
 import { affineFields, toAppPixels, type AutoPlacementOutcome } from './placementFields';
+import { placeOnHalves, type HalfMatch, type PlacementHalf } from './pairPlacement';
 
 export interface AutoPlaceImage {
   /** Full path of the image file */
@@ -24,12 +25,6 @@ export interface AutoPlaceImage {
 export interface AutoPlaceResult extends PlacementResult {
   /** Detail px -> parent px in the app's stored sizes; null when status is none */
   appMatrix: AffineMatrix | null;
-}
-
-export interface AutoPlaceRun {
-  promise: Promise<AutoPlaceResult>;
-  /** Stops the worker; the promise rejects with 'cancelled' */
-  cancel: () => void;
 }
 
 export interface Placer {
@@ -132,15 +127,37 @@ export function createPlacer(): Placer {
   return { place, close };
 }
 
-/** One placement in its own worker */
-export function placeAutomatically(
+/** A placement found on the parent or, for a PPL/XPL pair, on the other half (same pixel space) */
+export interface PairPlaceResult extends AutoPlaceResult {
+  /** The half it was found on (for no match: the first one tried) */
+  half: PlacementHalf;
+  /** Every half that was looked at, in order */
+  tried: PlacementHalf[];
+  /** The parent is half of a PPL/XPL pair (both could be looked at) */
+  isPair: boolean;
+}
+
+/**
+ * Places `detail` on a parent given as its halves (pairPlacement.ts `placementHalves`: the parent
+ * alone, or both images of its PPL/XPL pair). The other half is read from its own file and taken
+ * as stretched over the parent's frame, so the matrix is always in the parent's stored pixels.
+ */
+export async function placeOnPair(
+  placer: Placer,
   detail: AutoPlaceImage,
-  parent: AutoPlaceImage,
+  halves: PlacementHalf[],
+  imagesFolder: string,
+  parentSize: { width: number; height: number },
   onProgress?: (step: string, percent: number) => void,
-): AutoPlaceRun {
-  const placer = createPlacer();
-  const promise = placer.place(detail, parent, onProgress).finally(() => placer.close());
-  return { promise, cancel: placer.close };
+): Promise<PairPlaceResult> {
+  const match: HalfMatch<AutoPlaceResult> = await placeOnHalves(halves, (half, index, count) =>
+    placer.place(
+      detail,
+      { path: `${imagesFolder}/${half.micrograph.imagePath || half.micrograph.id}`, ...parentSize },
+      (step, percent) => onProgress?.(count > 1 ? `On the ${half.label} image: ${step}` : step, (index * 100 + percent) / count),
+    ));
+  if (halves.length > 1) console.log('[AutoPlace] pair:', match.result.status, 'on the', match.half.label, `(tried ${match.tried.map((h) => h.label).join(', ')})`);
+  return { ...match.result, half: match.half, tried: match.tried, isPair: halves.length > 1 };
 }
 
 /**

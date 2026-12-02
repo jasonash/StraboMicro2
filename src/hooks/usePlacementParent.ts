@@ -15,6 +15,7 @@ import { create } from 'zustand';
 import { useAppStore } from '@/store';
 import { releaseImage } from '@/utils/imageUtils';
 import { placementBackdrop, showSecondaryAfterPick, type PlacementBackdrop } from '@/utils/placementBackdrop';
+import { matchingHalf, placementHalves, showsSecondary } from '@/services/autoPlace/pairPlacement';
 import type { MicrographMetadata } from '@/types/project-types';
 
 /** The remembered choice: show the XPL half (for this session, not saved) */
@@ -22,6 +23,20 @@ export const usePlacementBackdropStore = create<{ showSecondary: boolean; setSho
   showSecondary: false,
   setShowSecondary: (showSecondary) => set({ showSecondary }),
 }));
+
+/**
+ * Starts the placement screens on the half of the parent's PPL/XPL pair that shows the same kind
+ * of view as the image being placed (an XPL image opens on the XPL). Call once when a placement
+ * dialog opens; other image types (BSE...) keep the remembered choice.
+ */
+export function showMatchingHalf(parentMicrographId: string | null | undefined, detailImageType: string | null | undefined): void {
+  if (!parentMicrographId) return;
+  const { micrographIndex } = useAppStore.getState();
+  const parent = micrographIndex.get(parentMicrographId);
+  if (!parent) return;
+  const half = matchingHalf(placementHalves(parent, (id) => micrographIndex.get(id)), detailImageType);
+  if (half) usePlacementBackdropStore.getState().setShowSecondary(showsSecondary(half));
+}
 
 async function loadMediumImage(projectId: string, micro: MicrographMetadata): Promise<HTMLImageElement | null> {
   const folderPaths = await window.api?.getProjectFolderPaths(projectId);
