@@ -5,7 +5,7 @@
  *   npm run test:tags-groups
  */
 
-import { tagsOfSpot, groupsOfMicrograph, tagChanges } from '../src/utils/tagsAndGroups.ts';
+import { tagsOfSpot, groupsOfMicrograph, tagChanges, changeTags, tagsOnAnySpot } from '../src/utils/tagsAndGroups.ts';
 
 let failures = 0;
 let passes = 0;
@@ -50,6 +50,30 @@ check('in none / no id / no project', groupsOfMicrograph(project, 'm9').length =
   check('remove all', same(all.remove, ['t1', 't2']) && all.add.length === 0, all);
   const dup = tagChanges([], ['t1', 't1']);
   check('duplicates added once', same(dup.add, ['t1']), dup);
+}
+
+// --- changeTags (Edit n Spots) ---
+{
+  const r = changeTags(['t1', 't2'], ['t3'], ['t1']);
+  check('takes off and puts on, others stay', r !== null && same(r, ['t2', 't3']), r);
+  check('added tag already there: nothing changes', changeTags(['t1', 't2'], ['t2'], []) === null);
+  check('removed tag not there: nothing changes', changeTags(['t1'], [], ['t3']) === null);
+  check('nothing asked: nothing changes', changeTags(['t1'], [], []) === null && changeTags(undefined, [], ['t1']) === null);
+  const none = changeTags(null, ['t1', 't2', 't1'], []);
+  check('spot with no tags, duplicates added once', none !== null && same(none, ['t1', 't2']), none);
+  const last = changeTags(['t1'], [], ['t1']);
+  check('last tag removed leaves an empty list', last !== null && last.length === 0, last);
+  const both = changeTags(['t1'], ['t1', 't2'], ['t1']);
+  check('a tag in both lists stays on the spot', both !== null && same(both, ['t1', 't2']), both);
+  const order = changeTags(['t3', 'gone', 't1'], ['t2'], []);
+  check('order and unknown ids kept, new on the end', order !== null && same(order, ['t3', 'gone', 't1', 't2']), order);
+}
+
+// --- tagsOnAnySpot ---
+{
+  const spots = [{ id: 'a', tags: ['t3'] }, { id: 'b', tags: ['t1', 'gone'] }, { id: 'c' }, undefined] as never;
+  check('tags any spot has, project order', same(tagsOnAnySpot(project, spots).map((t) => t.id), ['t1', 't3']));
+  check('no spots / no tags', tagsOnAnySpot(project, []).length === 0 && tagsOnAnySpot(project, [{ id: 'c' }] as never).length === 0);
 }
 
 console.log(`\ntags and groups: ${passes} passed, ${failures} failed`);
