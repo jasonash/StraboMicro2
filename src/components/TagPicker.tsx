@@ -37,9 +37,23 @@ interface TagPickerProps {
   selectedTagIds: string[];
   onChange: (tagIds: string[]) => void;
   label?: string;
+  /** Shown in the empty field (default "Add tags...") */
+  placeholder?: string;
+  /** False leaves out the "+ New Tag..." line (a list to take tags off spots) */
+  allowCreate?: boolean;
+  /** Under the field when there are no tags to choose from */
+  emptyText?: string;
 }
 
-export function TagPicker({ tags, selectedTagIds, onChange, label = 'Tags' }: TagPickerProps) {
+export function TagPicker({
+  tags,
+  selectedTagIds,
+  onChange,
+  label = 'Tags',
+  placeholder = 'Add tags...',
+  allowCreate = true,
+  emptyText = NO_TAGS_YET,
+}: TagPickerProps) {
   const [createName, setCreateName] = useState<string | null>(null);
 
   const options: TagOption[] = tags.map((tag) => ({ kind: 'tag', tag }));
@@ -51,10 +65,11 @@ export function TagPicker({ tags, selectedTagIds, onChange, label = 'Tags' }: Ta
         multiple
         options={options}
         value={value}
-        filterOptions={(opts, state) => [
-          ...filterTags(opts, state),
-          { kind: 'new', newName: state.inputValue.trim() },
-        ]}
+        filterOptions={(opts, state) =>
+          allowCreate
+            ? [...filterTags(opts, state), { kind: 'new', newName: state.inputValue.trim() }]
+            : filterTags(opts, state)
+        }
         onChange={(_event, newValue, _reason, details) => {
           const picked = details?.option;
           if (picked?.kind === 'new') {
@@ -113,8 +128,8 @@ export function TagPicker({ tags, selectedTagIds, onChange, label = 'Tags' }: Ta
           <TextField
             {...params}
             label={label}
-            placeholder={selectedTagIds.length === 0 ? 'Add tags...' : undefined}
-            helperText={tags.length === 0 ? NO_TAGS_YET : undefined}
+            placeholder={selectedTagIds.length === 0 ? placeholder : undefined}
+            helperText={tags.length === 0 ? emptyText : undefined}
           />
         )}
       />

@@ -46,6 +46,7 @@
     "test:grain-orientation": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/grainOrientation.test.mts",
     "test:grain-outline": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/grainOutline.test.mts",
     "test:auto-place": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/autoPlace.test.mts",
+    "test:pair-placement": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/pairPlacement.test.mts",
     "test:stitch": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/stitch.test.mts",
     "test:stitch-pool": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/stitchPool.test.mts",
     "test:mosaic-builder": "node tests/mosaicBuilder.test.js",

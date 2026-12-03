@@ -32,9 +32,11 @@ import {
   bakeAffineOutcome,
   createPlacer,
   mustPlaceAffine,
-  type AutoPlaceResult,
+  placeOnPair,
+  type PairPlaceResult as AutoPlaceResult,
   type Placer,
 } from '@/services/autoPlace/autoPlace';
+import { onHalfText, placementHalves } from '@/services/autoPlace/pairPlacement';
 import { placementUpdates, rectangleFields, type AutoPlacementOutcome } from '@/services/autoPlace/placementFields';
 import { unplacedChildren } from '@/utils/micrographLocation';
 import { regenerateComposites } from '@/utils/compositeRefresh';
@@ -61,6 +63,8 @@ interface Row {
   path: string;
   width: number;
   height: number;
+  /** PPL / XPL children are looked for on that half of a pair first */
+  imageType: string | null;
   state: RowState;
   checked: boolean;
 }
@@ -102,9 +106,9 @@ function statusNote(state: RowState): string | null {
   if (state.name !== 'done') return null;
   switch (state.result.status) {
     case 'placed':
-      return `${state.result.inliers} matching features`;
+      return `${state.result.inliers} matching features${onHalfText(state.result.half, state.result.isPair)}`;
     case 'low':
-      return `Only ${state.result.inliers} features matched: please check the outline`;
+      return `Only ${state.result.inliers} features matched${onHalfText(state.result.half, state.result.isPair)}: please check the outline`;
     case 'ambiguous':
       return 'Place by hand later (Edit Micrograph Location)';
     default:
@@ -118,6 +122,7 @@ const PlaceChildrenDialog: React.FC<PlaceChildrenDialogProps> = ({ open, parentM
   const [phase, setPhase] = useState<Phase>('matching');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [parentPath, setParentPath] = useState<string | null>(null);
+  const [imagesFolder, setImagesFolder] = useState<string | null>(null);
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
@@ -141,7 +146,7 @@ const PlaceChildrenDialog: React.FC<PlaceChildrenDialogProps> = ({ open, parentM
       setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...change } : r)));
 
     const run = async () => {
-      const { project } = useAppStore.getState();
+      const { project, micrographIndex } = useAppStore.getState();
       const parentMicrograph = findMicrographById(project, parentMicrographId);
       if (!project || !parentMicrograph?.imagePath || !window.api) {
         setError('The parent micrograph or its image was not found.');
@@ -158,6 +163,7 @@ const PlaceChildrenDialog: React.FC<PlaceChildrenDialogProps> = ({ open, parentM
       if (cancelled) return;
       const fullParentPath = `${folders.images}/${parentMicrograph.imagePath}`;
       setParentPath(fullParentPath);
+      setImagesFolder(folders.images);
       const children: Row[] = unplacedChildren(project, parentMicrographId)
         .filter((c) => c.imagePath && (!onlyIds || onlyIds.includes(c.id)))
         .map((c) => ({
@@ -166,6 +172,7 @@ const PlaceChildrenDialog: React.FC<PlaceChildrenDialogProps> = ({ open, parentM
           path: `${folders.images}/${c.imagePath}`,
           width: c.imageWidth || c.width || 0,
           height: c.imageHeight || c.height || 0,
+          imageType: c.imageType ?? null,
           state: { name: 'waiting' },
           checked: false,
         }));
@@ -178,8 +185,7 @@ const PlaceChildrenDialog: React.FC<PlaceChildrenDialogProps> = ({ open, parentM
         }).catch(() => {});
       }
 
-      const parentImage = {
-        path: fullParentPath,
+      const parentSize = {
         width: parentMicrograph.imageWidth || parentMicrograph.width || 0,
         height: parentMicrograph.imageHeight || parentMicrograph.height || 0,
       };
@@ -187,7 +193,9 @@ const PlaceChildrenDialog: React.FC<PlaceChildrenDialogProps> = ({ open, parentM
         if (cancelled) return;
         setRow(child.id, { state: { name: 'matching', percent: 0 } });
         try {
-          const result = await placer.place(child, parentImage, (_step, percent) => {
+          // Both images of a PPL/XPL pair are looked at; the placement is on the parent either way
+          const halves = placementHalves(parentMicrograph, (id) => micrographIndex.get(id), child.imageType);
+          const result = await placeOnPair(placer, child, halves, folders.images, parentSize, (_step, percent) => {
             if (!cancelled) setRow(child.id, { state: { name: 'matching', percent } });
           });
           if (cancelled) return;
@@ -234,6 +242,13 @@ const PlaceChildrenDialog: React.FC<PlaceChildrenDialogProps> = ({ open, parentM
     })),
     [rows, selectedId],
   );
+
+  // The outlines are drawn on the half the selected micrograph was found on
+  const selectedRow = rows.find((r) => r.id === selectedId);
+  const shownHalf = selectedRow && usable(selectedRow) && selectedRow.state.result.isPair ? selectedRow.state.result.half : null;
+  const shownPath = shownHalf && imagesFolder
+    ? `${imagesFolder}/${shownHalf.micrograph.imagePath || shownHalf.micrograph.id}`
+    : parentPath;
 
   const handleStop = () => placerRef.current?.close();
 
@@ -391,12 +406,13 @@ const PlaceChildrenDialog: React.FC<PlaceChildrenDialogProps> = ({ open, parentM
               })}
             </List>
             <Box sx={{ flexGrow: 1, minWidth: 0, width: '100%' }}>
-              {parentPath && (
-                <FootprintPreview parentPath={parentPath} parentMicrographId={parentMicrographId} footprints={footprints} />
+              {shownPath && (
+                <FootprintPreview parentPath={shownPath} parentMicrographId={parentMicrographId} footprints={footprints} />
               )}
               {footprints.length > 0 && (
-                <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.5 }}>
+                <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.5 }} data-testid="place-children-caption">
                   Outlines show where each found micrograph would go. Click a row or an outline to highlight it.
+                  {shownHalf ? ` Shown on the ${shownHalf.label} image, where the highlighted one was found.` : ''}
                 </Typography>
               )}
             </Box>

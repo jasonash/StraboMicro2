@@ -44,12 +44,24 @@ function parseCSV<T>(csvText: string, transform: (row: string[]) => T): T[] {
 export function loadMinerals(): Mineral[] {
   if (mineralCache) return mineralCache;
 
-  mineralCache = parseCSV(mineralCSV, (values) => ({
+  const rows = parseCSV(mineralCSV, (values) => ({
     pkey: parseInt(values[0]),
     mineralname: values[1],
     shortlist: parseInt(values[2]),
     abbrev: values[3],
   }));
+
+  // One row per name: the database (as in v1) lists Augite twice (pkey 3 and
+  // 23). Two list rows with one name left a stale "Augite" behind at every new
+  // search in the mineral pickers (2026-12-03). The first row is kept; minerals
+  // are saved by name, so nothing saved refers to the other.
+  const seen = new Set<string>();
+  mineralCache = rows.filter((m) => {
+    const key = m.mineralname.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 
   return mineralCache;
 }
@@ -90,7 +102,7 @@ export function getCommonMinerals(): Mineral[] {
 
 /**
  * Search minerals by name (case-insensitive). With nothing typed: every common
- * mineral (150), not cut at the limit (the lists stopped at Dolomite, the 50th;
+ * mineral (149), not cut at the limit (the lists stopped at Dolomite, the 50th;
  * Peter, 2026-10-29). The limit applies to typed searches over all 5598.
  */
 export function searchMinerals(query: string, limit = 50): Mineral[] {

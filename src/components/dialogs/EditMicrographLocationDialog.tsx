@@ -57,6 +57,7 @@ import {
   parentAreaUnavailableReason,
 } from '@/utils/copySizePlacement';
 import { pixelsPerCentimeterFromInput, type ScaleInput } from '@/utils/scaleInput';
+import { showMatchingHalf } from '@/hooks/usePlacementParent';
 
 interface EditMicrographLocationDialogProps {
   open: boolean;
@@ -273,6 +274,14 @@ export function EditMicrographLocationDialog({
     setCopyError(null);
     setStep(0);
   }, [open, project, micrographId]);
+
+  // On a PPL/XPL pair the placement screens start on the half that shows this micrograph's kind
+  // of view (an XPL image opens on the XPL); once per opening, the switch stays the user's after
+  useEffect(() => {
+    if (!open) return;
+    const micro = useAppStore.getState().micrographIndex.get(micrographId);
+    if (micro?.parentID) showMatchingHalf(micro.parentID, micro.imageType);
+  }, [open, micrographId]);
 
   // Reset scale method when location method changes
   useEffect(() => {
@@ -1007,6 +1016,7 @@ export function EditMicrographLocationDialog({
                 detailPath={childImagePath}
                 detailWidth={micrograph.imageWidth || micrograph.width || 0}
                 detailHeight={micrograph.imageHeight || micrograph.height || 0}
+                detailImageType={micrograph.imageType}
                 initialOpacity={opacity}
                 onOutcome={setAutoPlacement}
                 onOpacityChange={setOpacity}

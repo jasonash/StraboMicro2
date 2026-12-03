@@ -59,6 +59,7 @@ import { ExtinctionMicrostructureInfoDialog } from './dialogs/metadata/extinctio
 import { AssociatedFilesInfoDialog } from './dialogs/metadata/associatedfiles/AssociatedFilesInfoDialog';
 import { LinksInfoDialog } from './dialogs/metadata/links/LinksInfoDialog';
 import { SpotTagsDialog } from './dialogs/SpotTagsDialog';
+import { QuickApplyPresetEditorDialog } from './dialogs/QuickApplyPresetEditorDialog';
 import { AddMicrographToGroupsDialog } from './dialogs/AddMicrographToGroupsDialog';
 import { MetadataSummary } from './MetadataSummary';
 import { CustomUserDataSummary } from './CustomUserDataSummary';
@@ -68,7 +69,8 @@ import { StraboToolsSummary } from './StraboToolsSummary';
 import { ProjectMetadataSection } from './ProjectMetadataSection';
 import { SketchLayersPanel } from './SketchLayersPanel';
 import { getPresetSummary } from '@/types/preset-types';
-import type { PresetWithScope } from '@/types/preset-types';
+import type { PresetWithScope, QuickApplyPreset } from '@/types/preset-types';
+import AddIcon from '@mui/icons-material/Add';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -107,6 +109,8 @@ export function PropertiesPanel() {
   // Quick Spot Presets
   const getAllPresetsWithScope = useAppStore((state) => state.getAllPresetsWithScope);
   const applyPresetToSpot = useAppStore((state) => state.applyPresetToSpot);
+  // Subscribed so the menu follows global preset edits; read through getAllPresetsWithScope
+  useAppStore((state) => state.globalPresets);
 
   // Point count sessions
   const loadPointCountSessions = useAppStore((state) => state.loadPointCountSessions);
@@ -120,6 +124,8 @@ export function PropertiesPanel() {
 
   // Apply Preset menu state
   const [presetMenuAnchor, setPresetMenuAnchor] = useState<HTMLElement | null>(null);
+  // "New Preset..." at the end of the menu: the spot the new preset is for (null = editor closed)
+  const [newPresetForSpotId, setNewPresetForSpotId] = useState<string | null>(null);
 
   // Auto-switch to Micrograph/Spot tab when selection changes
   useEffect(() => {
@@ -248,6 +254,22 @@ export function PropertiesPanel() {
     handleClosePresetMenu();
   };
 
+  // "New Preset..." opens the preset editor; the saved preset is applied to the spot the menu was opened on
+  const handleNewPreset = () => {
+    setNewPresetForSpotId(activeSpotId);
+    handleClosePresetMenu();
+  };
+
+  const handleNewPresetSaved = (preset: QuickApplyPreset) => {
+    if (!newPresetForSpotId) return;
+    applyPresetToSpot(preset.id, newPresetForSpotId);
+    setSnackbar({
+      open: true,
+      message: `Created and applied preset "${preset.name}"`,
+      severity: 'success',
+    });
+  };
+
   // Get available presets for the menu
   const availablePresets = getAllPresetsWithScope();
   const globalPresets = availablePresets.filter((p) => p.scope === 'global');
@@ -344,7 +366,7 @@ export function PropertiesPanel() {
             )}
 
             {/* Apply Preset Button (spots only) */}
-            {selectionType === 'spot' && availablePresets.length > 0 && entityReason === null && (
+            {selectionType === 'spot' && entityReason === null && (
               <Box sx={{ mb: 2 }}>
                 <Button
                   variant="outlined"
@@ -417,7 +439,18 @@ export function PropertiesPanel() {
                         }} />
                     </MenuItem>
                   ))}
+                  {availablePresets.length > 0 && <Divider />}
+                  <MenuItem onClick={handleNewPreset} data-testid="apply-preset-new" sx={{ color: 'primary.main', gap: 1 }}>
+                    <AddIcon fontSize="small" />
+                    New Preset...
+                  </MenuItem>
                 </Menu>
+                <QuickApplyPresetEditorDialog
+                  open={newPresetForSpotId !== null}
+                  onClose={() => setNewPresetForSpotId(null)}
+                  defaultScope="project"
+                  onSaved={handleNewPresetSaved}
+                />
               </Box>
             )}
 
