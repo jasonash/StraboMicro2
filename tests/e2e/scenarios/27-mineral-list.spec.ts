@@ -21,9 +21,11 @@ async function expectFullList(copy: Copy, input: Locator) {
   await input.click();
   const listbox = copy.page.getByRole('listbox');
   await expect(listbox).toBeVisible();
-  await expect(listbox.getByRole('option')).toHaveCount(150);
+  // 150 shortlist rows, Augite twice (shown once)
+  await expect(listbox.getByRole('option')).toHaveCount(149);
+  await expect(listbox.getByRole('option', { name: /^Augite/ })).toHaveCount(1);
   await expect(listbox.getByRole('option').first()).toContainText('Actinolite');
-  await expect(listbox.getByRole('option').nth(50)).toContainText('Enstatite');
+  await expect(listbox.getByRole('option').nth(49)).toContainText('Enstatite');
   await expect(listbox.getByRole('option').last()).toContainText('Zoisite');
 }
 
@@ -50,11 +52,20 @@ test('Fabric Info > Grain Shape > Phases lists all common minerals and finds typ
   await dialog.getByLabel('Grain Shape').check();
   const phases = dialog.getByRole('combobox', { name: 'Phases' });
 
-  await ana.caption('Phases with nothing typed: all 150 common minerals');
+  await ana.caption('Phases with nothing typed: all 149 common minerals');
   await expectFullList(ana, phases);
   await page.keyboard.press('Escape');
 
-  await ana.caption('types a common mineral past Dolomite, then one not on the short list');
+  await ana.caption('new searches leave no row of an earlier list behind (Augite, twice in the database, stayed and piled up)');
+  await phases.click();
+  for (const typed of ['zir', 'ha', 'zir']) {
+    await phases.fill(typed);
+    await expect(page.getByRole('option').first()).toContainText(typed === 'ha' ? 'Halite' : 'Zircon');
+    await expect(page.getByRole('option', { name: /^Augite/ })).toHaveCount(0);
+  }
+  await phases.fill('');
+  await page.keyboard.press('Escape');
+
   await typeAndPick(ana, phases, 'Ensta', 'Enstatite');
   await typeAndPick(ana, phases, 'Abellai', 'Abellaite');
   await expect(dialog.getByRole('button', { name: /^Enstatite/ })).toBeVisible();
@@ -114,13 +125,13 @@ test('a name not in the mineral list is used with Use "...", saved as typed, and
   await expect(fabric).toBeHidden();
   await expect.poll(async () => (await savedNames(ana, p.micrographId)).phases).toEqual(['lithic fragments', 'glass']);
 
-  await ana.caption('Phases again with nothing typed: the project names follow the 150 common minerals');
+  await ana.caption('Phases again with nothing typed: the project names follow the 149 common minerals');
   await page.getByPlaceholder('Select or search data type...').click();
   await page.getByRole('option', { name: 'Fabrics' }).click();
   await fabric.getByLabel('Grain Shape').check();
   await phases.click();
   const listbox = page.getByRole('listbox');
-  await expect(listbox.getByRole('option')).toHaveCount(152);
-  await expect(listbox.getByRole('option').nth(150)).toContainText('lithic fragments');
-  await expect(listbox.getByRole('option').nth(151)).toContainText('glass');
+  await expect(listbox.getByRole('option')).toHaveCount(151);
+  await expect(listbox.getByRole('option').nth(149)).toContainText('lithic fragments');
+  await expect(listbox.getByRole('option').nth(150)).toContainText('glass');
 });
