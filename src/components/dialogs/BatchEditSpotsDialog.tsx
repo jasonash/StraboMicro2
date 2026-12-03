@@ -9,9 +9,11 @@
  * - Color
  * - Opacity
  * - Links (added to each spot's links; a URL the spot already has is skipped)
+ * - Tags (tags to add to every spot and tags to take off every spot; a
+ *   spot's other tags are left alone)
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -34,6 +36,8 @@ import { AutocompleteMineralSearch } from './metadata/reusable/AutocompleteMiner
 import { LinkAddForm, isValidURL, type LinkData } from './metadata/links/LinkAddForm';
 import type { LinkType, Spot } from '@/types/project-types';
 import { addLinks } from '@/utils/spotLinks';
+import { TagPicker } from '../TagPicker';
+import { changeTags, tagsOnAnySpot } from '@/utils/tagsAndGroups';
 
 interface BatchEditSpotsDialogProps {
   isOpen: boolean;
@@ -70,6 +74,13 @@ export function BatchEditSpotsDialog({ isOpen, onClose }: BatchEditSpotsDialogPr
   const selectedSpotIds = useAppStore((state) => state.selectedSpotIds);
   const spotIndex = useAppStore((state) => state.spotIndex);
   const updateSpotData = useAppStore((state) => state.updateSpotData);
+  const project = useAppStore((state) => state.project);
+  const projectTags = project?.tags ?? [];
+  // Only tags that at least one selected spot has can be taken off
+  const removableTags = useMemo(
+    () => tagsOnAnySpot(project, selectedSpotIds.map((id) => spotIndex.get(id))),
+    [project, selectedSpotIds, spotIndex]
+  );
 
   // Field states with checkbox enable/disable
   const [mineral, setMineral] = useState<FieldState<string>>({
@@ -88,6 +99,10 @@ export function BatchEditSpotsDialog({ isOpen, onClose }: BatchEditSpotsDialogPr
     enabled: false,
     value: [],
   });
+  const [tags, setTags] = useState<FieldState<{ add: string[]; remove: string[] }>>({
+    enabled: false,
+    value: { add: [], remove: [] },
+  });
   // A link typed in the form but not added yet, and the question about it
   const [linkDraft, setLinkDraft] = useState<LinkData>({ label: '', url: '' });
   const [askNotAdded, setAskNotAdded] = useState(false);
@@ -100,6 +115,7 @@ export function BatchEditSpotsDialog({ isOpen, onClose }: BatchEditSpotsDialogPr
       setColor({ enabled: false, value: getLastUsedColor() });
       setOpacity({ enabled: false, value: 50 });
       setLinks({ enabled: false, value: [] });
+      setTags({ enabled: false, value: { add: [], remove: [] } });
       setLinkDraft({ label: '', url: '' });
       setAskNotAdded(false);
     }
@@ -162,6 +178,10 @@ export function BatchEditSpotsDialog({ isOpen, onClose }: BatchEditSpotsDialogPr
         const merged = addLinks(spot.links, linksToAdd);
         if (merged) spotUpdates.links = merged;
       }
+      if (tags.enabled) {
+        const changed = changeTags(spot.tags, tags.value.add, tags.value.remove);
+        if (changed) spotUpdates.tags = changed;
+      }
 
       if (Object.keys(spotUpdates).length > 0) {
         updateSpotData(spotId, spotUpdates);
@@ -172,7 +192,8 @@ export function BatchEditSpotsDialog({ isOpen, onClose }: BatchEditSpotsDialogPr
   };
 
   const hasEnabledFields =
-    mineral.enabled || color.enabled || opacity.enabled || (links.enabled && (links.value.length > 0 || draftHasText));
+    mineral.enabled || color.enabled || opacity.enabled || (links.enabled && (links.value.length > 0 || draftHasText)) ||
+    (tags.enabled && (tags.value.add.length > 0 || tags.value.remove.length > 0));
 
   return (
     <>
@@ -354,6 +375,53 @@ export function BatchEditSpotsDialog({ isOpen, onClose }: BatchEditSpotsDialogPr
                 <LinkAddForm
                   onAdd={(link) => setLinks((prev) => ({ ...prev, value: [...prev.value, link] }))}
                   onDraftChange={handleDraftChange}
+                />
+              </Box>
+            )}
+          </Box>
+
+          {/* Tags */}
+          <Box sx={{ mb: 3 }}>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={tags.enabled}
+                  onChange={(e) => setTags((prev) => ({ ...prev, enabled: e.target.checked }))}
+                />
+              }
+              label="Tags"
+            />
+            {tags.enabled && (
+              <Box sx={{ ml: 4, mt: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  Tags to add go on every selected spot; tags to remove come off every spot that has them. A
+                  spot's other tags are left alone.
+                </Typography>
+                {/* A tag chosen in one list leaves the other */}
+                <TagPicker
+                  tags={projectTags}
+                  selectedTagIds={tags.value.add}
+                  onChange={(ids) =>
+                    setTags((prev) => ({
+                      ...prev,
+                      value: { add: ids, remove: prev.value.remove.filter((id) => !ids.includes(id)) },
+                    }))
+                  }
+                  label="Tags to Add"
+                />
+                <TagPicker
+                  tags={removableTags}
+                  selectedTagIds={tags.value.remove}
+                  onChange={(ids) =>
+                    setTags((prev) => ({
+                      ...prev,
+                      value: { add: prev.value.add.filter((id) => !ids.includes(id)), remove: ids },
+                    }))
+                  }
+                  label="Tags to Remove"
+                  placeholder="Remove tags..."
+                  allowCreate={false}
+                  emptyText="The selected spots have no tags."
                 />
               </Box>
             )}
