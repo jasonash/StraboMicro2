@@ -5,12 +5,16 @@
  * preset; every tag picker ends with "+ New Tag...", which opens Create New
  * Tag with the typed text as its name and selects the new tag on save. Esc in
  * the editor closes only the editor (auto mode stays on). One copy, not synced.
+ *
+ * The right pane's Apply Preset menu of a spot also ends with "New Preset..."
+ * (2026-12-03): the button shows with no presets yet, and the saved preset is
+ * applied to that spot.
  */
 
 import { test, expect } from '../lib/test';
 import { ACCOUNTS, type Copy } from '../lib/copy';
 import { type FixtureProject } from '../lib/fixtures';
-import { openSmz, viewMicrograph } from '../lib/actions';
+import { openSmz, viewMicrograph, addSpot } from '../lib/actions';
 
 async function start(launch: (l: string, a: typeof ACCOUNTS.ana, o?: { login?: boolean }) => Promise<Copy>,
   project: (name: string) => Promise<FixtureProject>, name: string) {
@@ -124,4 +128,52 @@ test('Tag picker: + New Tag... with no typed text opens an empty name; a name al
   await dialog.getByRole('button', { name: 'Create Spot' }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(() => spotByName(ana, p.micrographId, 'V1')).toMatchObject({ tags: ['Vein fill'] });
+});
+
+test('Apply Preset of a spot: New Preset... is there with no presets yet; the saved preset is applied to the spot', async ({ launch, project }) => {
+  const { p, ana } = await start(launch, project, 'E2E Apply Preset New');
+  await state(ana, `
+    e.app.getState().createTag({ id: 'tag-d2', name: 'Phase D2', tagType: 'other', fillColor: '#aa3333', lineColor: '#000000', transparency: 100, tagSize: 10, spotIDs: [] });`);
+  const spotId = await addSpot(ana, p.micrographId, 'S1');
+  await state(ana, `return e.app.getState().selectActiveSpot(${JSON.stringify(spotId)})`);
+  await expect(ana.page.getByText('Spot Details')).toBeVisible();
+  const applied = () => state<string[]>(ana, `return e.app.getState().spotIndex.get(${JSON.stringify(spotId)})?.appliedPresetIds ?? []`);
+  const presetNames = () => state<string[]>(ana, 'return e.app.getState().getAllPresetsWithScope().map((x) => x.name)');
+  expect(await presetNames()).toEqual([]);
+
+  await ana.caption('no presets yet: Apply Preset is there, its menu holds only New Preset...');
+  const button = ana.page.getByRole('button', { name: 'Apply Preset' });
+  await button.click();
+  await expect(ana.page.getByRole('menuitem')).toHaveText(['New Preset...']);
+
+  await ana.caption('Cancel in the editor: no preset, the spot unchanged');
+  await ana.page.getByTestId('apply-preset-new').click();
+  let editor = ana.page.getByRole('dialog', { name: 'Create New Preset' });
+  await expect(editor.getByRole('combobox').filter({ hasText: 'Project' })).toBeVisible();
+  await editor.getByLabel('Preset Name').fill('Not kept');
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await expect(editor).toBeHidden();
+  expect(await presetNames()).toEqual([]);
+  expect(await applied()).toEqual([]);
+
+  await ana.caption('New Preset... again: Garnet D2 with the tag Phase D2, Create');
+  await button.click();
+  await ana.page.getByTestId('apply-preset-new').click();
+  editor = ana.page.getByRole('dialog', { name: 'Create New Preset' });
+  await editor.getByLabel('Preset Name').fill('Garnet D2');
+  await editor.getByRole('button', { name: /^Tags/ }).click();
+  await editor.getByRole('combobox', { name: 'Tags' }).click();
+  await ana.page.getByRole('option', { name: 'Phase D2', exact: true }).click();
+  await editor.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(editor).toBeHidden();
+
+  await ana.caption('the preset is applied to S1 and the notice says so');
+  await expect(ana.page.getByText('Created and applied preset "Garnet D2"')).toBeVisible();
+  await expect.poll(() => spotByName(ana, p.micrographId, 'S1')).toMatchObject({ tags: ['Phase D2'] });
+  expect(await presetNames()).toEqual(['Garnet D2']);
+  expect(await applied()).toHaveLength(1);
+
+  await ana.caption('the menu now lists Garnet D2 as already applied, New Preset... last');
+  await button.click();
+  await expect(ana.page.getByRole('menuitem')).toHaveText([/Project Presets/, /Garnet D2\s*Already applied/, 'New Preset...']);
 });
