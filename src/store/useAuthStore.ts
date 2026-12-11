@@ -14,6 +14,7 @@
 
 import { create } from 'zustand';
 import { getRestServerUrl } from '@/components/dialogs/PreferencesDialog';
+import { couldNotReachText } from '@/utils/networkError';
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -426,7 +427,7 @@ export async function authenticatedFetch(
 
   if (!token && status.unavailable) {
     // Still logged in, but the server cannot be reached right now: a login prompt would not help
-    throw new Error('Could not reach the StraboSpot server. Check your connection and try again.');
+    throw new Error(couldNotReachText(url));
   }
 
   if (!token) {
