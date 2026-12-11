@@ -41,6 +41,8 @@ import {
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import { useAuthStore } from '@/store/useAuthStore';
+import { getRestServerUrl } from '@/components/dialogs/PreferencesDialog';
+import { loadFailureText, logLoadFailure } from '@/utils/networkError';
 import {
   fetchMySamples,
   fetchSample,
@@ -133,8 +135,8 @@ export function LinkStraboSampleDialog({
           onClose();
           return;
         }
-        console.error('[LinkStraboSampleDialog] Error loading samples:', err);
-        setError(err instanceof Error ? err.message : 'Failed to load samples');
+        logLoadFailure('[LinkStraboSampleDialog] Error loading samples:', err);
+        setError(loadFailureText(err, getRestServerUrl(), 'Failed to load samples'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -170,8 +172,8 @@ export function LinkStraboSampleDialog({
         onClose();
         return;
       }
-      console.error('[LinkStraboSampleDialog] Error loading sample record:', err);
-      setError(err instanceof Error ? err.message : 'Failed to load sample');
+      logLoadFailure('[LinkStraboSampleDialog] Error loading sample record:', err);
+      setError(loadFailureText(err, getRestServerUrl(), 'Failed to load sample'));
     } finally {
       setSelecting(null);
     }
