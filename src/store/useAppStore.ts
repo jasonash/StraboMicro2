@@ -9,83 +9,41 @@
  */
 
 import { create } from 'zustand';
-import { devtools, persist, createJSONStorage, StateStorage } from 'zustand/middleware';
+import { devtools, persist, createJSONStorage, type PersistStorage } from 'zustand/middleware';
+import { createSessionSaver } from './sessionSaver';
 import { installUndoHistory, resetUndoHistory } from './undoHistory';
 import { DEFAULT_IMAGE_EXPORT_PREFERENCES, type ImageExportPreferences } from '@/types/image-export-types';
 import { DEFAULT_QUICK_CLASSIFY_SHORTCUTS } from '@/utils/quickClassifyDefaults';
 
+let flushSessionFile: (() => Promise<void>) | null = null;
+
+/** Writes a session change that is still waiting (before the window closes). */
+export function flushSessionSave(): Promise<void> {
+  return flushSessionFile ? flushSessionFile() : Promise.resolve();
+}
+
 /**
- * Custom storage adapter that uses Electron IPC to persist state to a file
- * instead of localStorage. This ensures persistence works correctly in
- * packaged builds where file:// localStorage can be unreliable.
- *
- * Falls back to localStorage when running outside Electron (e.g., in browser).
+ * Where the saved session goes: one file written by the main process (in
+ * packaged builds localStorage is not reliable), through `sessionSaver`, which
+ * writes only when saved state changed and at most once a second. Outside
+ * Electron (browser, Node tests) it is localStorage.
  */
-const electronStorage: StateStorage = {
-  getItem: async (name: string): Promise<string | null> => {
-    // Use Electron IPC if available
-    if (window.api?.session) {
-      try {
-        const data = await window.api.session.getItem();
-        if (data) {
-          // The data is already a JSON string containing the full storage object
-          const parsed = JSON.parse(data);
-          return parsed[name] ? JSON.stringify(parsed[name]) : null;
-        }
-        return null;
-      } catch (error) {
-        console.error('[Store] Error loading from Electron storage:', error);
-        return null;
-      }
-    }
-    // Fall back to localStorage
-    return localStorage.getItem(name);
-  },
-
-  setItem: async (name: string, value: string): Promise<void> => {
-    // Use Electron IPC if available
-    if (window.api?.session) {
-      try {
-        // Load existing data to merge with
-        let existingData: Record<string, unknown> = {};
-        const existing = await window.api.session.getItem();
-        if (existing) {
-          existingData = JSON.parse(existing);
-        }
-        // Update with new value
-        existingData[name] = JSON.parse(value);
-        await window.api.session.setItem(JSON.stringify(existingData));
-      } catch (error) {
-        console.error('[Store] Error saving to Electron storage:', error);
-      }
-      return;
-    }
-    // Fall back to localStorage
-    localStorage.setItem(name, value);
-  },
-
-  removeItem: async (name: string): Promise<void> => {
-    // Use Electron IPC if available
-    if (window.api?.session) {
-      try {
-        const existing = await window.api.session.getItem();
-        if (existing) {
-          const data = JSON.parse(existing);
-          delete data[name];
-          await window.api.session.setItem(JSON.stringify(data));
-        }
-      } catch (error) {
-        console.error('[Store] Error removing from Electron storage:', error);
-      }
-      return;
-    }
-    // Fall back to localStorage
-    localStorage.removeItem(name);
-  },
-};
-
-// Create JSON storage with custom Electron backend
-const getElectronStorage = () => electronStorage;
+function sessionStorageFor<S>(): PersistStorage<S> {
+  const inBrowser = createJSONStorage<S>(() => localStorage);
+  const inFile = createSessionSaver<S>({
+    read: async () => (window.api?.session ? window.api.session.getItem() : null),
+    write: async (json) => {
+      await window.api?.session?.setItem(json);
+    },
+  });
+  flushSessionFile = inFile.flush;
+  const pick = (): PersistStorage<S> | undefined => (window.api?.session ? inFile : inBrowser);
+  return {
+    getItem: (name) => pick()?.getItem(name) ?? null,
+    setItem: (name, value) => pick()?.setItem(name, value),
+    removeItem: (name) => pick()?.removeItem(name),
+  };
+}
 import {
   ProjectMetadata,
   DatasetMetadata,
@@ -3949,7 +3907,7 @@ export const useAppStore = create<AppState>()(
         // Persistence configuration
         name: 'strabomicro-storage',
         // Use custom Electron storage instead of localStorage for reliable persistence
-        storage: createJSONStorage(getElectronStorage),
+        storage: sessionStorageFor(),
         partialize: (state) => ({
           // Project data (metadata only, not large binary data)
           project: state.project,

@@ -14,6 +14,7 @@
     "test:placement-math": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/placementMath.test.mts",
     "make:pair-test-set": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/makePairTestProject.mts",
     "test:chat-text": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/chatText.test.mts",
+    "test:session-saver": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/sessionSaver.test.mts",
     "test:spot-framing": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/spotFraming.test.mts",
     "test:web-viewer-config": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/webViewerConfig.test.mts",
     "test:sibling-placement": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/siblingPlacement.test.mts",

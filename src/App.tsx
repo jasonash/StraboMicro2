@@ -61,7 +61,7 @@ import { applySavedStamps } from './store/remoteChanges';
 import { InvitationsDialog } from './components/dialogs/InvitationsDialog';
 import { useInvitationsStore, INVITES_RECHECK_MS, INVITES_FOCUS_MIN_MS } from '@/store/useInvitationsStore';
 import { SyncIntroNotice } from './components/SyncIntroNotice';
-import { useAppStore, undo, redo, setUndoBlockedHandler, setChangeGuard } from '@/store';
+import { useAppStore, flushSessionSave, undo, redo, setUndoBlockedHandler, setChangeGuard } from '@/store';
 import { currentPermissions } from '@/hooks/usePermissions';
 import { isRestricted, splitChanges, refusalMessage } from '@/utils/permissions';
 import { currentUndoTarget } from '@/utils/undoTarget';
@@ -440,6 +440,7 @@ function App() {
   useEffect(() => {
     // Handle browser beforeunload (fallback)
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      void flushSessionSave();
       const isDirty = useAppStore.getState().isDirty;
       const currentProject = useAppStore.getState().project;
 
@@ -460,6 +461,8 @@ function App() {
     const unsubscribeBeforeClose = window.api?.onBeforeClose(async () => {
       console.log('[App] Received before-close event from main process');
       await saveBeforeClose();
+      // The session file is written a moment after a change: write it now
+      await flushSessionSave();
       console.log('[App] Save complete, signaling ready to close');
       window.api?.signalCloseReady();
     });

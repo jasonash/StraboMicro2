@@ -4,7 +4,7 @@
  * Barrel export for all store-related modules
  */
 
-export { useAppStore } from './useAppStore';
+export { useAppStore, flushSessionSave } from './useAppStore';
 export { undo, redo, setUndoBlockedHandler, setChangeGuard, asOwnUndoStep } from './undoHistory';
 export type { DrawingTool, SidebarTab } from './useAppStore';
 
