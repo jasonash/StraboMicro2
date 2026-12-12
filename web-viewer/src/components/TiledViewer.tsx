@@ -696,7 +696,7 @@ export function TiledViewer({ micrographId, spots, sketchLayers, scalePixelsPerC
                 stageScale={zoom}
                 tileLoader={tileLoader}
                 onClick={onOverlayClick}
-                hasDragged={hasDraggedRef.current}
+                hasDraggedRef={hasDraggedRef}
               />
             ))}
           </Layer>

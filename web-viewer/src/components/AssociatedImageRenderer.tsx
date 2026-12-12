@@ -46,7 +46,12 @@ interface AssociatedImageRendererProps {
   tileLoader: HttpTileLoader;
   onClick?: (micrographId: string) => void;
   /** Whether the user is currently dragging/panning — suppresses click */
-  hasDragged?: boolean;
+  /**
+   * True while the view was just panned or pinched, so that the release is not taken for a tap.
+   * A ref, read at the moment of the tap: a value handed over when the viewer was last drawn stays
+   * true after a finger pan, and every later tap was ignored.
+   */
+  hasDraggedRef?: { readonly current: boolean };
 }
 
 export function AssociatedImageRenderer({
@@ -58,7 +63,7 @@ export function AssociatedImageRenderer({
   stageScale,
   tileLoader,
   onClick,
-  hasDragged,
+  hasDraggedRef,
 }: AssociatedImageRendererProps) {
   const [thumbnailImage, setThumbnailImage] = useState<HTMLImageElement | null>(null);
   const [mediumImage, setMediumImage] = useState<HTMLImageElement | null>(null);
@@ -328,9 +333,9 @@ export function AssociatedImageRenderer({
   // ============================================================================
 
   const handleClick = useCallback(() => {
-    if (hasDragged) return;
+    if (hasDraggedRef?.current) return;
     onClick?.(micrograph.id);
-  }, [onClick, micrograph.id, hasDragged]);
+  }, [onClick, micrograph.id, hasDraggedRef]);
 
   // ============================================================================
   // RENDER
