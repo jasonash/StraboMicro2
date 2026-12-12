@@ -12,6 +12,8 @@
  * originals in local v1 saves) is never read, it would misplace the spots.
  */
 
+import { fromLocalFiles, readJson } from './localFiles';
+
 export interface TileMetadata {
   width: number;
   height: number;
@@ -60,9 +62,9 @@ export class HttpTileLoader {
       return this.singleImageMetadata(await this.singleImage(micrographId));
     }
     const url = `${this.baseUrl}/${this.projectId}/${this.pyramidPath(variant)}/${micrographId}/metadata.json`;
-    const response = await fetch(url).catch(() => null);
-    if (response?.ok) return response.json();
-    const failure = new Error(`Failed to load metadata: ${response?.status ?? 'network error'}`);
+    const found = await readJson<TileMetadata>(url);
+    if (found) return found;
+    const failure = new Error('Failed to load metadata');
     // Affine pyramids have no single-image form; callers fall back to 'original'
     if (variant !== 'original') throw failure;
     let image: HTMLImageElement;
@@ -173,7 +175,7 @@ export class HttpTileLoader {
   private loadImageFromUrl(url: string): Promise<HTMLImageElement> {
     return new Promise((resolve, reject) => {
       const img = new Image();
-      img.crossOrigin = 'anonymous';
+      if (!fromLocalFiles) img.crossOrigin = 'anonymous';
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error(`Failed to load image: ${url}`));
       img.src = url;

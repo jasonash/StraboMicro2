@@ -19,6 +19,7 @@ import { HttpTileLoader } from './services/tileLoader';
 import { viewerLinks, chooseLayout, detailsBeside } from './config/viewerConfig';
 import { viewerConfig } from './config/current';
 import { fileExists } from './services/fileExists';
+import { readJson } from './services/localFiles';
 import type { ProjectMetadata, MicrographMetadata, SampleMetadata, Spot } from './types/project-types';
 
 // ============================================================================
@@ -163,9 +164,8 @@ export default function App() {
     const loadProject = async () => {
       try {
         const url = `${baseUrl}/${projectId}/project.json`;
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`Failed to load project: ${response.status}`);
-        const data: ProjectMetadata = await response.json();
+        const data = await readJson<ProjectMetadata>(url);
+        if (!data) throw new Error('Failed to load project');
         setProject(data);
 
         // Auto-select first root micrograph
