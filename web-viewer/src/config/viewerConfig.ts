@@ -14,13 +14,19 @@
  */
 
 export type ViewerMode = 'server' | 'standalone';
-/** full = three panes with tabs; compact = for an iframe in someone else's page; auto = by width */
-export type LayoutSetting = 'auto' | 'full' | 'compact';
-export type Layout = 'full' | 'compact';
+/**
+ * full = three panes with tabs; compact = for an iframe in someone else's page;
+ * phone = the image across the whole width, micrographs and details in sheets
+ * that open from the bottom; auto = by width
+ */
+export type LayoutSetting = 'auto' | 'full' | 'compact' | 'phone';
+export type Layout = 'full' | 'compact' | 'phone';
 export type ThemeSetting = 'dark' | 'light';
 
 /** auto layout: compact when the viewer (the iframe) is narrower than this */
 export const COMPACT_BELOW_WIDTH = 1000;
+/** auto layout: phone when the viewer is narrower than this (a phone held upright) */
+export const PHONE_BELOW_WIDTH = 600;
 /** compact layout: the details panel starts open from this width, and sits beside the image */
 export const DETAILS_BESIDE_FROM_WIDTH = 700;
 
@@ -89,7 +95,7 @@ function text(value: unknown): string {
 }
 
 function layoutSetting(value: unknown, fallback: LayoutSetting): LayoutSetting {
-  return value === 'auto' || value === 'full' || value === 'compact' ? value : fallback;
+  return value === 'auto' || value === 'full' || value === 'compact' || value === 'phone' ? value : fallback;
 }
 
 function themeSetting(value: unknown, fallback: ThemeSetting): ThemeSetting {
@@ -149,6 +155,7 @@ export function readViewerConfig(
 /** The layout to draw at this viewer width */
 export function chooseLayout(setting: LayoutSetting, width: number): Layout {
   if (setting !== 'auto') return setting;
+  if (width < PHONE_BELOW_WIDTH) return 'phone';
   return width < COMPACT_BELOW_WIDTH ? 'compact' : 'full';
 }
 

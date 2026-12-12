@@ -18,6 +18,8 @@ interface HeaderProps {
   /** Compact layout: the Details button opens and closes the details panel */
   detailsOpen?: boolean;
   onToggleDetails?: () => void;
+  /** Phone layout: the logo without the name, and no link into the desktop app, so the project's name has the room */
+  phone?: boolean;
 }
 
 function LinkButton({ href, children }: { href: string; children: ReactNode }) {
@@ -28,7 +30,7 @@ function LinkButton({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-export function Header({ projectName, links, showLogo, dense = false, detailsOpen = false, onToggleDetails }: HeaderProps) {
+export function Header({ projectName, links, showLogo, dense = false, detailsOpen = false, onToggleDetails, phone = false }: HeaderProps) {
 
   return (
     <AppBar position="static" elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper', color: 'text.primary' }}>
@@ -40,7 +42,7 @@ export function Header({ projectName, links, showLogo, dense = false, detailsOpe
             alt="StraboMicro Logo"
             style={{ height: dense ? '22px' : '32px', width: 'auto', borderRadius: '25%' }}
           />
-          <Typography
+          {!phone && <Typography
             variant="h5"
             component="h1"
             sx={{
@@ -50,14 +52,14 @@ export function Header({ projectName, links, showLogo, dense = false, detailsOpe
               fontSize: dense ? '1.05rem' : '1.75rem'
             }}>
             STRABOMICRO
-          </Typography>
+          </Typography>}
         </Box>}
 
         {/* Center spacer + project name */}
         <Typography
           variant="body2"
           sx={{
-            color: 'text.secondary',
+            color: phone ? 'text.primary' : 'text.secondary',
             flex: 1,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -76,7 +78,7 @@ export function Header({ projectName, links, showLogo, dense = false, detailsOpe
               anti-fingerprinting), so the button is always shown with a
               download fallback below. No target="_blank": the browser hands
               the strabomicro:// URI to the OS without leaving this page. */}
-          {links.openInApp && (
+          {links.openInApp && !phone && (
             <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', mr: 0.5 }}>
               <Button size="small" variant="outlined" color="primary" href={links.openInApp}>
                 Open in StraboMicro

@@ -6,7 +6,7 @@
  */
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { Box, Typography, Tabs, Tab, List, ListItemButton, ListItemText } from '@mui/material';
+import { Box, Typography, Tabs, Tab, List, ListItemButton, ListItemText, Drawer, Button } from '@mui/material';
 import { TiledViewer } from './components/TiledViewer';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { ProjectTree } from './components/ProjectTree';
@@ -90,6 +90,8 @@ export default function App() {
   // toggled it; until then it is open when it fits beside the image
   const [detailsChoice, setDetailsChoice] = useState<boolean | null>(null);
   const detailsOpen = detailsChoice ?? beside;
+  // Phone layout: the sheet open over the image, if any
+  const [sheet, setSheet] = useState<'micrographs' | 'details' | null>(null);
 
   const config = viewerConfig;
   const { projectId, baseUrl } = config;
@@ -226,6 +228,118 @@ export default function App() {
   // ============================================================================
   // RENDER
   // ============================================================================
+
+  // Phone layout (src/config/viewerConfig.ts chooseLayout): the image has the
+  // whole width. Micrographs and details open as sheets from the bottom, from
+  // the two buttons of the bar under the image, so the image is never shared
+  // with a column. Choosing a micrograph closes its sheet.
+  if (layout === 'phone') {
+    const sheetPaper = {
+      sx: {
+        height: '70dvh',
+        borderTopLeftRadius: 12,
+        borderTopRightRadius: 12,
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+      },
+    };
+    const sheetTitle = (title: string) => (
+      <Box sx={{ display: 'flex', alignItems: 'center', px: 2, py: 1, borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
+        <Typography variant="subtitle2" sx={{ flex: 1, letterSpacing: 1, textTransform: 'uppercase' }}>{title}</Typography>
+        <Button size="small" onClick={() => setSheet(null)}>Close</Button>
+      </Box>
+    );
+    return (
+      <Box sx={{ display: 'flex', flexDirection: 'column', height: '100dvh' }}>
+        <Header projectName={project.name} links={links} showLogo={config.showHeader} dense phone />
+
+        <BreadcrumbsBar
+          micrograph={activeMicrograph}
+          allMicrographs={allMicrographs}
+          selectedSpotName={selectedSpot?.name}
+          onNavigate={handleSelectMicrograph}
+        />
+
+        <Box sx={{ flex: 1, position: 'relative' }}>
+          <TiledViewer
+            micrographId={activeMicrographId}
+            spots={activeSpots}
+            sketchLayers={activeMicrograph?.sketchLayers}
+            scalePixelsPerCentimeter={activeMicrograph?.scalePixelsPerCentimeter}
+            childMicrographs={childMicrographs}
+            imageWidth={activeMicrograph?.width || activeMicrograph?.imageWidth}
+            imageHeight={activeMicrograph?.height || activeMicrograph?.imageHeight}
+            isFlipped={activeMicrograph?.isFlipped === true}
+            selectedSpotId={selectedSpot?.id || null}
+            tileLoader={tileLoader}
+            onSpotClick={handleSpotClick}
+            onCanvasClick={() => setSelectedSpot(null)}
+            onOverlayClick={handleSelectMicrograph}
+          />
+        </Box>
+
+        {/* The bar under the image: what is shown, and the two sheets */}
+        <Box sx={{
+          display: 'flex',
+          gap: 1,
+          px: 1.5,
+          py: 1,
+          pb: 'calc(8px + env(safe-area-inset-bottom))',
+          bgcolor: 'background.paper',
+          borderTop: 1,
+          borderColor: 'divider',
+          flexShrink: 0,
+        }}>
+          <Button
+            variant="outlined"
+            color="primary"
+            onClick={() => setSheet('micrographs')}
+            sx={{ flex: 1, minHeight: 44, minWidth: 0 }}
+          >
+            Micrographs ({allMicrographs.length})
+          </Button>
+          <Button
+            variant={selectedSpot ? 'contained' : 'outlined'}
+            color="primary"
+            onClick={() => setSheet('details')}
+            sx={{ flex: 1, minHeight: 44, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          >
+            {selectedSpot ? `Spot: ${selectedSpot.name || 'unnamed'}` : 'Details'}
+          </Button>
+        </Box>
+
+        <Drawer anchor="bottom" open={sheet === 'micrographs'} onClose={() => setSheet(null)} slotProps={{ paper: sheetPaper }}>
+          {sheetTitle('Micrographs')}
+          <Box sx={{ flex: 1, overflow: 'auto' }}>
+            <ProjectTree
+              project={project}
+              allMicrographs={allMicrographs}
+              activeMicrographId={activeMicrographId}
+              tileLoader={tileLoader}
+              onSelectMicrograph={(id) => { handleSelectMicrograph(id); setSheet(null); }}
+            />
+          </Box>
+        </Drawer>
+
+        <Drawer anchor="bottom" open={sheet === 'details'} onClose={() => setSheet(null)} slotProps={{ paper: sheetPaper }}>
+          {sheetTitle(selectedSpot ? 'Spot details' : 'Details')}
+          <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <PropertiesPanel
+              project={project}
+              micrograph={activeMicrograph}
+              spot={selectedSpot}
+              sample={activeSample}
+              allMicrographs={allMicrographs}
+              onDeselectSpot={() => setSelectedSpot(null)}
+              onSelectSpot={handleSpotClick}
+            />
+            {config.showFooter && <Footer appDownloadUrl={links.appDownload} />}
+          </Box>
+        </Drawer>
+      </Box>
+    );
+  }
 
   // Compact layout (src/config/viewerConfig.ts chooseLayout): for an iframe
   // in another site's page, as in the EPOS mockup: micrographs in a narrow

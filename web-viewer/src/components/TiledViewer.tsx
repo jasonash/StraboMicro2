@@ -389,8 +389,104 @@ export function TiledViewer({ micrographId, spots, sketchLayers, scalePixelsPerC
     setLastPointerPos(null);
   }, []);
 
+  // ============================================================================
+  // TOUCH: one finger pans, two fingers zoom about the point between them.
+  // Listeners on the container (not Konva's), with the view read through a
+  // ref: several moves can arrive before React draws again.
+  // ============================================================================
+
+  const viewRef = useRef({ zoom, position });
+  viewRef.current = { zoom, position };
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    type Gesture =
+      | { mode: 'pan'; startX: number; startY: number; x: number; y: number; moving: boolean }
+      | { mode: 'pinch'; x: number; y: number; distance: number };
+    let gesture: Gesture | null = null;
+
+    const at = (t: Touch) => {
+      const r = el.getBoundingClientRect();
+      return { x: t.clientX - r.left, y: t.clientY - r.top };
+    };
+    const pinchOf = (e: TouchEvent): Gesture => {
+      const a = at(e.touches[0]);
+      const b = at(e.touches[1]);
+      return { mode: 'pinch', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) };
+    };
+    const show = (zoom: number, position: { x: number; y: number }) => {
+      viewRef.current = { zoom, position };
+      viewMovedRef.current = true;
+      setZoom(zoom);
+      setPosition(position);
+    };
+
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        hasDraggedRef.current = true;
+        gesture = pinchOf(e);
+      } else if (e.touches.length === 1) {
+        const p = at(e.touches[0]);
+        hasDraggedRef.current = false;
+        gesture = { mode: 'pan', startX: p.x, startY: p.y, x: p.x, y: p.y, moving: false };
+      }
+    };
+
+    const onMove = (e: TouchEvent) => {
+      if (!gesture) return;
+      // The page must not scroll or zoom under the image
+      if (e.cancelable) e.preventDefault();
+      const { zoom, position } = viewRef.current;
+
+      if (e.touches.length >= 2) {
+        const next = pinchOf(e);
+        if (gesture.mode === 'pinch' && gesture.distance > 0 && next.mode === 'pinch') {
+          const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * (next.distance / gesture.distance)));
+          // The image point under the fingers' middle stays under it
+          const imageX = (gesture.x - position.x) / zoom;
+          const imageY = (gesture.y - position.y) / zoom;
+          show(newZoom, { x: next.x - imageX * newZoom, y: next.y - imageY * newZoom });
+        }
+        gesture = next;
+        return;
+      }
+
+      if (e.touches.length === 1 && gesture.mode === 'pan') {
+        const p = at(e.touches[0]);
+        // A finger that barely moves is a tap (a spot, a child micrograph), not a pan
+        if (!gesture.moving && Math.hypot(p.x - gesture.startX, p.y - gesture.startY) < 8) return;
+        hasDraggedRef.current = true;
+        show(zoom, { x: position.x + (p.x - gesture.x), y: position.y + (p.y - gesture.y) });
+        gesture = { ...gesture, x: p.x, y: p.y, moving: true };
+      }
+    };
+
+    const onEnd = (e: TouchEvent) => {
+      if (e.touches.length === 0) {
+        gesture = null;
+      } else if (e.touches.length === 1) {
+        // One finger of a pinch stays down: it goes on as a pan
+        const p = at(e.touches[0]);
+        gesture = { mode: 'pan', startX: p.x, startY: p.y, x: p.x, y: p.y, moving: true };
+      }
+    };
+
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    el.addEventListener('touchend', onEnd);
+    el.addEventListener('touchcancel', onEnd);
+    return () => {
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+      el.removeEventListener('touchend', onEnd);
+      el.removeEventListener('touchcancel', onEnd);
+    };
+  }, []);
+
   // Deselect on click — Konva 'click' only fires for genuine clicks (not drags)
-  const handleStageClick = useCallback((e: Konva.KonvaEventObject<MouseEvent>) => {
+  const handleStageClick = useCallback((e: Konva.KonvaEventObject<Event>) => {
     if (hasDraggedRef.current) return;
     if (spotClickedRef.current) {
       spotClickedRef.current = false;
@@ -461,6 +557,8 @@ export function TiledViewer({ micrographId, spots, sketchLayers, scalePixelsPerC
         overflow: 'hidden',
         backgroundColor: '#1a1a1a',
         cursor: cursorStyle,
+        // Fingers on the image pan and zoom the image, never the page
+        touchAction: 'none',
       }}
     >
       {/* Loading overlay */}
@@ -491,6 +589,7 @@ export function TiledViewer({ micrographId, spots, sketchLayers, scalePixelsPerC
         onMouseUp={handleMouseUp}
         onMouseLeave={() => { setIsPanning(false); setLastPointerPos(null); }}
         onClick={handleStageClick}
+        onTap={handleStageClick}
       >
         {/* Image layer — no interaction needed, disable hit detection */}
         <Layer
