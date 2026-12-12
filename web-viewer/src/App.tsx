@@ -436,7 +436,7 @@ export default function App() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
       {/* Header */}
-      <Header projectName={project.name} links={links} showLogo={config.showHeader} />
+      {config.showTopBar && <Header projectName={project.name} links={links} showLogo={config.showHeader} />}
 
       {/* Main content */}
       <Box sx={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
