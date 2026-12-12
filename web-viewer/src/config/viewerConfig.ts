@@ -27,6 +27,8 @@ export type ThemeSetting = 'dark' | 'light';
 export const COMPACT_BELOW_WIDTH = 1000;
 /** auto layout: phone when the viewer is narrower than this (a phone held upright) */
 export const PHONE_BELOW_WIDTH = 600;
+/** auto layout: phone also when the viewer is lower than this and not wide (a phone held sideways) */
+export const PHONE_BELOW_HEIGHT = 500;
 /** compact layout: the details panel starts open from this width, and sits beside the image */
 export const DETAILS_BESIDE_FROM_WIDTH = 700;
 
@@ -34,6 +36,7 @@ export const DETAILS_BESIDE_FROM_WIDTH = 700;
 export interface StandaloneConfigInput {
   smzFilesLocation?: unknown;
   showHeader?: unknown;
+  showTopBar?: unknown;
   showFooter?: unknown;
   showPdfLink?: unknown;
   smzDownloadUrl?: unknown;
@@ -50,6 +53,8 @@ export interface ViewerConfig {
   projectId: string | null;
   /** The StraboMicro logo and name at the left of the top bar */
   showHeader: boolean;
+  /** The whole top bar (logo, project name, links). Off inside an app that shows the name itself */
+  showTopBar: boolean;
   /** The "exported from StraboMicro" line under the viewer */
   showFooter: boolean;
   /** Standalone: offer project.pdf when the project folder has one */
@@ -127,6 +132,7 @@ export function readViewerConfig(
       baseUrl: withoutTrailingSlash(params.get('base') || DEFAULT_SMZ_FILES_LOCATION),
       projectId,
       showHeader: true,
+      showTopBar: true,
       showFooter: false,
       showPdfLink: true,
       smzDownloadUrl: '',
@@ -143,6 +149,7 @@ export function readViewerConfig(
     baseUrl: withoutTrailingSlash(location || DEFAULT_SMZ_FILES_LOCATION),
     projectId,
     showHeader: bool(input.showHeader, true),
+    showTopBar: bool(input.showTopBar, true),
     showFooter: bool(input.showFooter, true),
     showPdfLink: bool(input.showPdfLink, true),
     smzDownloadUrl: text(input.smzDownloadUrl),
@@ -153,9 +160,11 @@ export function readViewerConfig(
 }
 
 /** The layout to draw at this viewer width */
-export function chooseLayout(setting: LayoutSetting, width: number): Layout {
+export function chooseLayout(setting: LayoutSetting, width: number, height = Number.POSITIVE_INFINITY): Layout {
   if (setting !== 'auto') return setting;
   if (width < PHONE_BELOW_WIDTH) return 'phone';
+  // A phone held sideways: wide enough for the compact layout, but too low for it
+  if (height < PHONE_BELOW_HEIGHT && width < COMPACT_BELOW_WIDTH) return 'phone';
   return width < COMPACT_BELOW_WIDTH ? 'compact' : 'full';
 }
 

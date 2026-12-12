@@ -177,12 +177,14 @@ export function TiledViewer({ micrographId, spots, sketchLayers, scalePixelsPerC
 
         // Step 2: Load thumbnail for quick display
         setLoadingMessage('Loading preview...');
+        let fitted = false;
         try {
           const thumbImg = await tileLoader.loadThumbnail(micrographId);
           if (currentSession !== sessionRef.current) return;
           setThumbnail(thumbImg);
           setRenderMode('thumbnail');
           fitToScreen(meta.width, meta.height);
+          fitted = true;
         } catch {
           // Thumbnail might not exist, skip
         }
@@ -193,10 +195,13 @@ export function TiledViewer({ micrographId, spots, sketchLayers, scalePixelsPerC
           if (currentSession !== sessionRef.current) return;
           setMediumImage(medImg);
           setRenderMode('medium');
-          if (!thumbnail) fitToScreen(meta.width, meta.height);
+          if (!fitted) fitToScreen(meta.width, meta.height);
+          fitted = true;
         } catch {
           // Medium might not exist, skip
         }
+        // A small micrograph has neither preview: it is still fitted, and its tiles are drawn
+        if (!fitted) fitToScreen(meta.width, meta.height);
 
         setIsLoading(false);
 
@@ -275,7 +280,8 @@ export function TiledViewer({ micrographId, spots, sketchLayers, scalePixelsPerC
 
     // Determine target mode
     // A micrograph without a tile pyramid (v1) stays on its single image
-    const targetMode = (tilesLoaded && !metadata.singleImage && zoom >= TILE_ZOOM_THRESHOLD) ? 'tiled' : 'medium';
+    // A small micrograph has no medium image: its tiles are drawn at every zoom
+    const targetMode = (tilesLoaded && !metadata.singleImage && (zoom >= TILE_ZOOM_THRESHOLD || !mediumImage)) ? 'tiled' : 'medium';
 
     if (targetMode === renderMode) return;
 

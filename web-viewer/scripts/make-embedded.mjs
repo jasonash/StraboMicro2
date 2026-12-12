@@ -27,7 +27,9 @@ const code = readFileSync(join(from, 'assets', scripts[0]), 'utf8').replace(/<\/
 
 const settings = {
   smzFilesLocation: './smzFiles/',
-  showHeader: true,
+  showHeader: false,
+  // The app shows the project's name in its own band
+  showTopBar: false,
   showFooter: false,
   showPdfLink: false,
   layout: 'auto',

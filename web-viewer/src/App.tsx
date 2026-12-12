@@ -62,14 +62,14 @@ function findParentSample(project: ProjectMetadata, micrographId: string): Sampl
 }
 
 /** The page's width (inside an iframe: the frame's), kept current on resize */
-function useWindowWidth(): number {
-  const [width, setWidth] = useState(() => window.innerWidth);
+function useWindowSize(): { width: number; height: number } {
+  const [size, setSize] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   useEffect(() => {
-    const onResize = () => setWidth(window.innerWidth);
+    const onResize = () => setSize({ width: window.innerWidth, height: window.innerHeight });
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-  return width;
+  return size;
 }
 
 // ============================================================================
@@ -84,8 +84,8 @@ export default function App() {
   const [sidebarTab, setSidebarTab] = useState(0);
 
   const [hasPdf, setHasPdf] = useState(false);
-  const viewerWidth = useWindowWidth();
-  const layout = chooseLayout(viewerConfig.layout, viewerWidth);
+  const { width: viewerWidth, height: viewerHeight } = useWindowSize();
+  const layout = chooseLayout(viewerConfig.layout, viewerWidth, viewerHeight);
   const beside = detailsBeside(viewerWidth);
   // Compact layout: the details panel's open state once the viewer has
   // toggled it; until then it is open when it fits beside the image
@@ -236,7 +236,7 @@ export default function App() {
   if (layout === 'phone') {
     const sheetPaper = {
       sx: {
-        height: '70dvh',
+        height: viewerHeight < 500 ? '88dvh' : '70dvh',
         borderTopLeftRadius: 12,
         borderTopRightRadius: 12,
         display: 'flex',
@@ -252,7 +252,7 @@ export default function App() {
     );
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', height: '100dvh' }}>
-        <Header projectName={project.name} links={links} showLogo={config.showHeader} dense phone />
+        {config.showTopBar && <Header projectName={project.name} links={links} showLogo={config.showHeader} dense phone />}
 
         <BreadcrumbsBar
           micrograph={activeMicrograph}
