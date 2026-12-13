@@ -73,7 +73,7 @@ export function BatchEditSpotsDialog({ isOpen, onClose }: BatchEditSpotsDialogPr
   const readOnlyScope = useReadOnly().readOnly;
   const selectedSpotIds = useAppStore((state) => state.selectedSpotIds);
   const spotIndex = useAppStore((state) => state.spotIndex);
-  const updateSpotData = useAppStore((state) => state.updateSpotData);
+  const updateSpotsData = useAppStore((state) => state.updateSpotsData);
   const project = useAppStore((state) => state.project);
   const projectTags = project?.tags ?? [];
   // Only tags that at least one selected spot has can be taken off
@@ -159,7 +159,9 @@ export function BatchEditSpotsDialog({ isOpen, onClose }: BatchEditSpotsDialogPr
       updates.opacity = opacity.value;
     }
 
-    // Apply updates to all selected spots; a spot with nothing to change is left alone
+    // Updates of all selected spots, applied in one store write (one write per
+    // spot copied the whole project each time); a spot with nothing to change is left alone
+    const updatesBySpotId: Record<string, Partial<Spot>> = {};
     for (const spotId of selectedSpotIds) {
       const spot = spotIndex.get(spotId);
       if (!spot) continue;
@@ -184,9 +186,10 @@ export function BatchEditSpotsDialog({ isOpen, onClose }: BatchEditSpotsDialogPr
       }
 
       if (Object.keys(spotUpdates).length > 0) {
-        updateSpotData(spotId, spotUpdates);
+        updatesBySpotId[spotId] = spotUpdates;
       }
     }
+    updateSpotsData(updatesBySpotId);
 
     onClose();
   };
