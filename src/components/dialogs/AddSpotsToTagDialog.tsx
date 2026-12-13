@@ -44,8 +44,7 @@ export function AddSpotsToTagDialog({
   tag,
 }: AddSpotsToTagDialogProps) {
   const project = useAppStore((state) => state.project);
-  const addTagToSpot = useAppStore((state) => state.addTagToSpot);
-  const removeTagFromSpot = useAppStore((state) => state.removeTagFromSpot);
+  const changeTagOnSpots = useAppStore((state) => state.changeTagOnSpots);
   const spotIndex = useAppStore((state) => state.spotIndex);
 
   // Track expansion state for samples and micrographs
@@ -149,14 +148,13 @@ export function AddSpotsToTagDialog({
   };
 
   const handleSubmit = () => {
-    // Apply all changes
-    spotChanges.forEach((change) => {
-      if (change.hasTag) {
-        addTagToSpot(tag.id, change.spotId);
-      } else {
-        removeTagFromSpot(tag.id, change.spotId);
-      }
-    });
+    // Apply all changes in one store write
+    const changes = [...spotChanges.values()];
+    changeTagOnSpots(
+      tag.id,
+      changes.filter((change) => change.hasTag).map((change) => change.spotId),
+      changes.filter((change) => !change.hasTag).map((change) => change.spotId),
+    );
 
     onClose();
   };

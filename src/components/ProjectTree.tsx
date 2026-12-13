@@ -337,6 +337,8 @@ export function ProjectTree() {
   const deleteMicrograph = useAppStore((state) => state.deleteMicrograph);
   const deleteMicrographs = useAppStore((state) => state.deleteMicrographs);
   const updateMicrographMetadata = useAppStore((state) => state.updateMicrographMetadata);
+  const updateMicrographsMetadata = useAppStore((state) => state.updateMicrographsMetadata);
+  const setMicrographsVisible = useAppStore((state) => state.setMicrographsVisible);
   const reorderMicrographs = useAppStore((state) => state.reorderMicrographs);
   const reorderSamples = useAppStore((state) => state.reorderSamples);
   const reorderDatasets = useAppStore((state) => state.reorderDatasets);
@@ -1512,9 +1514,7 @@ export function ProjectTree() {
             disabled={!children.every((child) => may('micrograph', child.id))}
                 onClick={() => {
                   // Set isMicroVisible: true on all direct children (and the hidden XPL's)
-                  pairChildList.forEach((child) => {
-                    updateMicrographMetadata(child.id, { isMicroVisible: true });
-                  });
+                  setMicrographsVisible(new Map(pairChildList.map((child) => [child.id, true])));
                   setMicrographOptionsAnchor({ ...micrographOptionsAnchor, [micrograph.id]: null });
                 }}
               >
@@ -1524,9 +1524,7 @@ export function ProjectTree() {
             disabled={!children.every((child) => may('micrograph', child.id))}
                 onClick={() => {
                   // Set isMicroVisible: false on all direct children (and the hidden XPL's)
-                  pairChildList.forEach((child) => {
-                    updateMicrographMetadata(child.id, { isMicroVisible: false });
-                  });
+                  setMicrographsVisible(new Map(pairChildList.map((child) => [child.id, false])));
                   setMicrographOptionsAnchor({ ...micrographOptionsAnchor, [micrograph.id]: null });
                 }}
               >
@@ -2567,10 +2565,10 @@ export function ProjectTree() {
                   const overlayChildren = allMicrographs.filter(
                     m => (m.parentID === batchOpacityParentId || (xplId && m.parentID === xplId)) && m.offsetInParent
                   );
-                  // Update each overlay child's opacity
-                  overlayChildren.forEach(child => {
-                    updateMicrographMetadata(child.id, { opacity: newValue as number });
-                  });
+                  // Update each overlay child's opacity, in one store write
+                  updateMicrographsMetadata(Object.fromEntries(
+                    overlayChildren.map((child) => [child.id, { opacity: newValue as number }]),
+                  ));
                 }
               }}
               min={0}

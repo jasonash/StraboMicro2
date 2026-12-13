@@ -26,6 +26,7 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import { getRestServerUrl } from '@/components/dialogs/PreferencesDialog';
 import { useAuthStore } from '@/store/useAuthStore';
+import { loadFailureText, logLoadFailure } from '@/utils/networkError';
 import type { InstrumentDetectorType } from '@/types/project-types';
 
 // ============================================================================
@@ -136,8 +137,8 @@ export function InstrumentDatabaseDialog({
       setInstruments(data.instruments || []);
       setFilteredInstruments(data.instruments || []);
     } catch (err) {
-      console.error('[InstrumentDatabase] Failed to fetch list:', err);
-      setError(err instanceof Error ? err.message : 'Failed to load instrument list');
+      logLoadFailure('[InstrumentDatabase] Failed to fetch list:', err);
+      setError(loadFailureText(err, getRestServerUrl(), 'Failed to load instrument list'));
     } finally {
       setIsLoadingList(false);
     }
@@ -180,8 +181,8 @@ export function InstrumentDatabaseDialog({
       onSelect(instrumentData);
       handleClose();
     } catch (err) {
-      console.error('[InstrumentDatabase] Failed to fetch detail:', err);
-      setError(err instanceof Error ? err.message : 'Failed to load instrument details');
+      logLoadFailure('[InstrumentDatabase] Failed to fetch detail:', err);
+      setError(loadFailureText(err, getRestServerUrl(), 'Failed to load instrument details'));
     } finally {
       setIsSelecting(false);
     }

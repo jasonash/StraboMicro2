@@ -9,83 +9,41 @@
  */
 
 import { create } from 'zustand';
-import { devtools, persist, createJSONStorage, StateStorage } from 'zustand/middleware';
+import { devtools, persist, createJSONStorage, type PersistStorage } from 'zustand/middleware';
+import { createSessionSaver } from './sessionSaver';
 import { installUndoHistory, resetUndoHistory } from './undoHistory';
 import { DEFAULT_IMAGE_EXPORT_PREFERENCES, type ImageExportPreferences } from '@/types/image-export-types';
 import { DEFAULT_QUICK_CLASSIFY_SHORTCUTS } from '@/utils/quickClassifyDefaults';
 
+let flushSessionFile: (() => Promise<void>) | null = null;
+
+/** Writes a session change that is still waiting (before the window closes). */
+export function flushSessionSave(): Promise<void> {
+  return flushSessionFile ? flushSessionFile() : Promise.resolve();
+}
+
 /**
- * Custom storage adapter that uses Electron IPC to persist state to a file
- * instead of localStorage. This ensures persistence works correctly in
- * packaged builds where file:// localStorage can be unreliable.
- *
- * Falls back to localStorage when running outside Electron (e.g., in browser).
+ * Where the saved session goes: one file written by the main process (in
+ * packaged builds localStorage is not reliable), through `sessionSaver`, which
+ * writes only when saved state changed and at most once a second. Outside
+ * Electron (browser, Node tests) it is localStorage.
  */
-const electronStorage: StateStorage = {
-  getItem: async (name: string): Promise<string | null> => {
-    // Use Electron IPC if available
-    if (window.api?.session) {
-      try {
-        const data = await window.api.session.getItem();
-        if (data) {
-          // The data is already a JSON string containing the full storage object
-          const parsed = JSON.parse(data);
-          return parsed[name] ? JSON.stringify(parsed[name]) : null;
-        }
-        return null;
-      } catch (error) {
-        console.error('[Store] Error loading from Electron storage:', error);
-        return null;
-      }
-    }
-    // Fall back to localStorage
-    return localStorage.getItem(name);
-  },
-
-  setItem: async (name: string, value: string): Promise<void> => {
-    // Use Electron IPC if available
-    if (window.api?.session) {
-      try {
-        // Load existing data to merge with
-        let existingData: Record<string, unknown> = {};
-        const existing = await window.api.session.getItem();
-        if (existing) {
-          existingData = JSON.parse(existing);
-        }
-        // Update with new value
-        existingData[name] = JSON.parse(value);
-        await window.api.session.setItem(JSON.stringify(existingData));
-      } catch (error) {
-        console.error('[Store] Error saving to Electron storage:', error);
-      }
-      return;
-    }
-    // Fall back to localStorage
-    localStorage.setItem(name, value);
-  },
-
-  removeItem: async (name: string): Promise<void> => {
-    // Use Electron IPC if available
-    if (window.api?.session) {
-      try {
-        const existing = await window.api.session.getItem();
-        if (existing) {
-          const data = JSON.parse(existing);
-          delete data[name];
-          await window.api.session.setItem(JSON.stringify(data));
-        }
-      } catch (error) {
-        console.error('[Store] Error removing from Electron storage:', error);
-      }
-      return;
-    }
-    // Fall back to localStorage
-    localStorage.removeItem(name);
-  },
-};
-
-// Create JSON storage with custom Electron backend
-const getElectronStorage = () => electronStorage;
+function sessionStorageFor<S>(): PersistStorage<S> {
+  const inBrowser = createJSONStorage<S>(() => localStorage);
+  const inFile = createSessionSaver<S>({
+    read: async () => (window.api?.session ? window.api.session.getItem() : null),
+    write: async (json) => {
+      await window.api?.session?.setItem(json);
+    },
+  });
+  flushSessionFile = inFile.flush;
+  const pick = (): PersistStorage<S> | undefined => (window.api?.session ? inFile : inBrowser);
+  return {
+    getItem: (name) => pick()?.getItem(name) ?? null,
+    setItem: (name, value) => pick()?.setItem(name, value),
+    removeItem: (name) => pick()?.removeItem(name),
+  };
+}
 import {
   ProjectMetadata,
   DatasetMetadata,
@@ -478,6 +436,11 @@ interface AppState {
   addMicrograph: (sampleId: string, micrograph: MicrographMetadata) => boolean;
   updateMicrographMetadata: (id: string, updates: Partial<MicrographMetadata>) => void;
   /**
+   * Update several micrographs, each with its own changes, in ONE store write
+   * (each updateMicrographMetadata call copies the whole project)
+   */
+  updateMicrographsMetadata: (updatesByMicrographId: Record<string, Partial<MicrographMetadata>>) => void;
+  /**
    * Set scalePixelsPerCentimeter on a micrograph; the micrographs placed on it keep their size
    * and place (src/utils/affineScale.ts cascadeScale: rectangles change by the same ratio,
    * affine ones get their real scale, point-placed ones keep their measured scale).
@@ -505,6 +468,13 @@ interface AppState {
   /** Add multiple spots at once (for generation results) - more efficient than calling addSpot N times */
   addSpots: (micrographId: string, spots: Spot[]) => void;
   updateSpotData: (id: string, updates: Partial<Spot>) => void;
+  /**
+   * Update several spots, each with its own changes, in ONE store write
+   * (Edit n Spots). Never call updateSpotData once per spot for this: each
+   * call copies the whole project, so a few hundred spots of a large project
+   * froze the window for many seconds.
+   */
+  updateSpotsData: (updatesBySpotId: Record<string, Partial<Spot>>) => void;
   /** Update multiple spots with the same changes (batch edit) */
   batchUpdateSpots: (spotIds: string[], updates: Partial<Spot>) => void;
   deleteSpot: (id: string) => void;
@@ -662,6 +632,11 @@ interface AppState {
   updateTag: (id: string, updates: Partial<Tag>) => void;
   deleteTag: (id: string) => void;
   addTagToSpot: (tagId: string, spotId: string) => void;
+  /**
+   * Put a tag on some spots and take it off others in ONE store write (the
+   * tag's spot checklist; one write per spot copies the whole project each time)
+   */
+  changeTagOnSpots: (tagId: string, addSpotIds: string[], removeSpotIds: string[]) => void;
   removeTagFromSpot: (tagId: string, spotId: string) => void;
   setTagExpanded: (tagId: string, expanded: boolean) => void;
 
@@ -1796,6 +1771,33 @@ export const useAppStore = create<AppState>()(
             };
           }),
 
+          updateMicrographsMetadata: (updatesByMicrographId) => set((state) => {
+            if (!state.project) return state;
+            const byId = new Map(Object.entries(updatesByMicrographId));
+            if (byId.size === 0) return state;
+
+            const newProject = structuredClone(state.project);
+            let changed = false;
+            for (const dataset of newProject.datasets || []) {
+              for (const sample of dataset.samples || []) {
+                for (const micrograph of sample.micrographs || []) {
+                  const updates = byId.get(micrograph.id);
+                  if (updates) {
+                    Object.assign(micrograph, updates);
+                    changed = true;
+                  }
+                }
+              }
+            }
+            if (!changed) return state;
+
+            return {
+              project: newProject,
+              isDirty: true,
+              ...projectIndexes(newProject),
+            };
+          }),
+
           updateMicrographScaleWithCascade: (id, newScale) => set((state) => {
             if (!state.project || !findMicrographById(state.project, id)) return state;
             const newProject = structuredClone(state.project);
@@ -2019,6 +2021,34 @@ export const useAppStore = create<AppState>()(
             const newProject = updateSpot(state.project, id, (spot) => {
               Object.assign(spot, updates);
             });
+
+            return {
+              project: newProject,
+              isDirty: true,
+              ...projectIndexes(newProject),
+            };
+          }),
+
+          updateSpotsData: (updatesBySpotId) => set((state) => {
+            if (!state.project || Object.keys(updatesBySpotId).length === 0) return state;
+
+            const byId = new Map(Object.entries(updatesBySpotId));
+            const newProject = structuredClone(state.project);
+            let changed = false;
+            for (const dataset of newProject.datasets || []) {
+              for (const sample of dataset.samples || []) {
+                for (const micrograph of sample.micrographs || []) {
+                  for (const spot of micrograph.spots || []) {
+                    const updates = byId.get(spot.id);
+                    if (updates) {
+                      Object.assign(spot, updates);
+                      changed = true;
+                    }
+                  }
+                }
+              }
+            }
+            if (!changed) return state;
 
             return {
               project: newProject,
@@ -2735,6 +2765,38 @@ export const useAppStore = create<AppState>()(
             return state;
           }),
 
+          changeTagOnSpots: (tagId, addSpotIds, removeSpotIds) => set((state) => {
+            if (!state.project || (addSpotIds.length === 0 && removeSpotIds.length === 0)) return state;
+            const add = new Set(addSpotIds);
+            const remove = new Set(removeSpotIds);
+
+            const newProject = structuredClone(state.project);
+            let changed = false;
+            for (const dataset of newProject.datasets || []) {
+              for (const sample of dataset.samples || []) {
+                for (const micrograph of sample.micrographs || []) {
+                  for (const spot of micrograph.spots || []) {
+                    // Same result as addTagToSpot / removeTagFromSpot, spot by spot
+                    if (add.has(spot.id)) {
+                      spot.tags = [...(spot.tags || []), tagId];
+                      changed = true;
+                    } else if (remove.has(spot.id)) {
+                      spot.tags = (spot.tags || []).filter((id) => id !== tagId);
+                      changed = true;
+                    }
+                  }
+                }
+              }
+            }
+            if (!changed) return state;
+
+            return {
+              project: newProject,
+              ...projectIndexes(newProject),
+              isDirty: true,
+            };
+          }),
+
           removeTagFromSpot: (tagId, spotId) => set((state) => {
             if (!state.project) return state;
 
@@ -2802,11 +2864,15 @@ export const useAppStore = create<AppState>()(
 
           setMicrographsVisible: (updates) => set((state) => {
             if (!state.project || updates.size === 0) return state;
-            let newProject = state.project;
-            for (const [id, visible] of updates) {
-              newProject = updateMicrograph(newProject, id, (micrograph) => {
-                micrograph.isMicroVisible = visible;
-              });
+            // One copy of the project for all of them (was one copy per micrograph)
+            const newProject = structuredClone(state.project);
+            for (const dataset of newProject.datasets || []) {
+              for (const sample of dataset.samples || []) {
+                for (const micrograph of sample.micrographs || []) {
+                  const visible = updates.get(micrograph.id);
+                  if (visible !== undefined) micrograph.isMicroVisible = visible;
+                }
+              }
             }
             return { project: newProject, isDirty: true, ...projectIndexes(newProject) };
           }),
@@ -3949,7 +4015,7 @@ export const useAppStore = create<AppState>()(
         // Persistence configuration
         name: 'strabomicro-storage',
         // Use custom Electron storage instead of localStorage for reliable persistence
-        storage: createJSONStorage(getElectronStorage),
+        storage: sessionStorageFor(),
         partialize: (state) => ({
           // Project data (metadata only, not large binary data)
           project: state.project,

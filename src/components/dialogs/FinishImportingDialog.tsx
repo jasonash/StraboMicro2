@@ -178,13 +178,12 @@ export function FinishImportingDialog({ request, onClose, onDone, onPlace }: Fin
     if (needInstrument.length > 0) {
       const instrument = forms.buildInstrument();
       asOwnUndoStep(() => {
-        for (const m of needInstrument) {
-          updateMicrographMetadata(m.id, {
-            imageType: effectiveImageType(forms.info.imageType, forms.ownImageTypes, m.id) || undefined,
-            instrument,
-            needsInstrumentInfo: false,
-          });
-        }
+        // One store write for all of them
+        useAppStore.getState().updateMicrographsMetadata(Object.fromEntries(needInstrument.map((m) => [m.id, {
+          imageType: effectiveImageType(forms.info.imageType, forms.ownImageTypes, m.id) || undefined,
+          instrument,
+          needsInstrumentInfo: false,
+        }])));
       });
     }
     return true;

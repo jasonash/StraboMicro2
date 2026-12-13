@@ -61,7 +61,7 @@ import { applySavedStamps } from './store/remoteChanges';
 import { InvitationsDialog } from './components/dialogs/InvitationsDialog';
 import { useInvitationsStore, INVITES_RECHECK_MS, INVITES_FOCUS_MIN_MS } from '@/store/useInvitationsStore';
 import { SyncIntroNotice } from './components/SyncIntroNotice';
-import { useAppStore, undo, redo, setUndoBlockedHandler, setChangeGuard } from '@/store';
+import { useAppStore, flushSessionSave, undo, redo, setUndoBlockedHandler, setChangeGuard } from '@/store';
 import { currentPermissions } from '@/hooks/usePermissions';
 import { isRestricted, splitChanges, refusalMessage } from '@/utils/permissions';
 import { currentUndoTarget } from '@/utils/undoTarget';
@@ -261,7 +261,7 @@ function App() {
   const setStatisticsPanelVisible = useAppStore(state => state.setStatisticsPanelVisible);
   const activeMicrographId = useAppStore(state => state.activeMicrographId);
   const micrographIndex = useAppStore(state => state.micrographIndex);
-  const addSpot = useAppStore(state => state.addSpot);
+  const addSpots = useAppStore(state => state.addSpots);
   const updateMicrographMetadata = useAppStore(state => state.updateMicrographMetadata);
   const { checkAuthStatus, logout, user, loginPromptActive, loginPromptMessage, dismissLoginPrompt } = useAuthStore();
 
@@ -440,6 +440,7 @@ function App() {
   useEffect(() => {
     // Handle browser beforeunload (fallback)
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      void flushSessionSave();
       const isDirty = useAppStore.getState().isDirty;
       const currentProject = useAppStore.getState().project;
 
@@ -460,6 +461,8 @@ function App() {
     const unsubscribeBeforeClose = window.api?.onBeforeClose(async () => {
       console.log('[App] Received before-close event from main process');
       await saveBeforeClose();
+      // The session file is written a moment after a change: write it now
+      await flushSessionSave();
       console.log('[App] Save complete, signaling ready to close');
       window.api?.signalCloseReady();
     });
@@ -1155,9 +1158,7 @@ function App() {
       const spots = generateTestSpots(100, imageWidth, imageHeight);
 
       // Add each spot to the micrograph
-      for (const spot of spots) {
-        addSpot(activeMicrographId, spot);
-      }
+      addSpots(activeMicrographId, spots);
 
       console.log(`[Debug] Generated ${spots.length} test spots`);
     }));
@@ -1364,7 +1365,7 @@ function App() {
     return () => {
       unsubscribers.forEach(unsub => unsub?.());
     };
-  }, [closeProject, setTheme, setShowRulers, setSpotLabelMode, setShowMicrographOutlines, logout, project, manualSave, saveBeforeSwitch, loadProjectWithPreparation, activeMicrographId, micrographIndex, addSpot, updateMicrographMetadata, openProjectById]);
+  }, [closeProject, setTheme, setShowRulers, setSpotLabelMode, setShowMicrographOutlines, logout, project, manualSave, saveBeforeSwitch, loadProjectWithPreparation, activeMicrographId, micrographIndex, addSpots, updateMicrographMetadata, openProjectById]);
 
   // The open copy belongs to another account (16ax): checked when a project
   // opens and after every login change main has recorded (a login, or the

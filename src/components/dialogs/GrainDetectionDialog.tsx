@@ -49,6 +49,7 @@ import {
   Visibility,
 } from '@mui/icons-material';
 import { Stage, Layer, Image as KonvaImage, Line, Rect } from 'react-konva';
+import type { Spot } from '@/types/project-types';
 import { useAppStore } from '@/store';
 import {
   type DetectionSettings,
@@ -167,7 +168,7 @@ export function GrainDetectionDialog({
   // Store
   const project = useAppStore((s) => s.project);
   const micrographIndex = useAppStore((s) => s.micrographIndex);
-  const addSpot = useAppStore((s) => s.addSpot);
+  const addSpots = useAppStore((s) => s.addSpots);
   const enterQuickEditMode = useAppStore((s) => s.enterQuickEditMode);
   const micrograph = micrographId ? micrographIndex.get(micrographId) : null;
 
@@ -894,8 +895,9 @@ export function GrainDetectionDialog({
       scale: `${scaleX.toFixed(2)}x${scaleY.toFixed(2)}`,
     });
 
-    // Create spots from detected grains
-    grains.forEach((grain, index) => {
+    // Create spots from detected grains, added in one store write (one write
+    // per grain copied the whole project each time)
+    const newSpots: Spot[] = grains.map((grain, index) => {
       const spotName = namingPattern.replace('{n}', String(index + 1));
 
       // Convert contour to spot points format, scaling to original image coordinates
@@ -904,7 +906,7 @@ export function GrainDetectionDialog({
         Y: Math.round(p.y * scaleY),
       }));
 
-      addSpot(micrographId, {
+      return {
         id: uuidv4(),
         name: spotName,
         geometryType: 'polygon',
@@ -919,8 +921,9 @@ export function GrainDetectionDialog({
           X: Math.round(grain.centroid.x * scaleX),
           Y: Math.round(grain.centroid.y * scaleY),
         },
-      });
+      };
     });
+    addSpots(micrographId, newSpots);
 
     console.log('[GrainDetection] Generated', grains.length, 'spots');
     onClose();
@@ -930,7 +933,7 @@ export function GrainDetectionDialog({
       // Use 'all' filter (all spots are unclassified) and 'spatial' sorting for natural flow
       enterQuickEditMode('all', 'spatial');
     }
-  }, [detectionResult, micrographId, micrograph, namingPattern, spotColor, spotOpacity, addSpot, onClose, openQuickEdit, enterQuickEditMode]);
+  }, [detectionResult, micrographId, micrograph, namingPattern, spotColor, spotOpacity, addSpots, onClose, openQuickEdit, enterQuickEditMode]);
 
   // ============================================================================
   // RENDER
