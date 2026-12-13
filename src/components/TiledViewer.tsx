@@ -249,6 +249,7 @@ export const TiledViewer = forwardRef<TiledViewerRef, TiledViewerProps>(
     const setActiveTool = useAppStore((state) => state.setActiveTool);
     const addSpot = useAppStore((state) => state.addSpot);
     const deleteSpot = useAppStore((state) => state.deleteSpot);
+    const batchDeleteSpots = useAppStore((state) => state.batchDeleteSpots);
     const drillDownToMicrograph = useAppStore((state) => state.drillDownToMicrograph);
     const navigateBack = useAppStore((state) => state.navigateBack);
     const micrographNavigationStack = useAppStore((state) => state.micrographNavigationStack);
@@ -2143,15 +2144,13 @@ export const TiledViewer = forwardRef<TiledViewerRef, TiledViewerProps>(
 
       const count = allIds.length;
       if (window.confirm(`Delete ${count} selected spots?`)) {
-        // Delete each spot
-        for (const spotId of allIds) {
-          deleteSpot(spotId);
-        }
+        // All in one store write (one write per spot copied the whole project each time)
+        batchDeleteSpots(allIds);
         // Clear selection
         clearSpotSelection();
         console.log(`Deleted ${count} spots`);
       }
-    }, [activeSpotId, selectedSpotIds, deleteSpot, clearSpotSelection]);
+    }, [activeSpotId, selectedSpotIds, batchDeleteSpots, clearSpotSelection]);
 
     /**
      * Handle overlay click for drill-down navigation

@@ -436,6 +436,11 @@ interface AppState {
   addMicrograph: (sampleId: string, micrograph: MicrographMetadata) => boolean;
   updateMicrographMetadata: (id: string, updates: Partial<MicrographMetadata>) => void;
   /**
+   * Update several micrographs, each with its own changes, in ONE store write
+   * (each updateMicrographMetadata call copies the whole project)
+   */
+  updateMicrographsMetadata: (updatesByMicrographId: Record<string, Partial<MicrographMetadata>>) => void;
+  /**
    * Set scalePixelsPerCentimeter on a micrograph; the micrographs placed on it keep their size
    * and place (src/utils/affineScale.ts cascadeScale: rectangles change by the same ratio,
    * affine ones get their real scale, point-placed ones keep their measured scale).
@@ -627,6 +632,11 @@ interface AppState {
   updateTag: (id: string, updates: Partial<Tag>) => void;
   deleteTag: (id: string) => void;
   addTagToSpot: (tagId: string, spotId: string) => void;
+  /**
+   * Put a tag on some spots and take it off others in ONE store write (the
+   * tag's spot checklist; one write per spot copies the whole project each time)
+   */
+  changeTagOnSpots: (tagId: string, addSpotIds: string[], removeSpotIds: string[]) => void;
   removeTagFromSpot: (tagId: string, spotId: string) => void;
   setTagExpanded: (tagId: string, expanded: boolean) => void;
 
@@ -1761,6 +1771,33 @@ export const useAppStore = create<AppState>()(
             };
           }),
 
+          updateMicrographsMetadata: (updatesByMicrographId) => set((state) => {
+            if (!state.project) return state;
+            const byId = new Map(Object.entries(updatesByMicrographId));
+            if (byId.size === 0) return state;
+
+            const newProject = structuredClone(state.project);
+            let changed = false;
+            for (const dataset of newProject.datasets || []) {
+              for (const sample of dataset.samples || []) {
+                for (const micrograph of sample.micrographs || []) {
+                  const updates = byId.get(micrograph.id);
+                  if (updates) {
+                    Object.assign(micrograph, updates);
+                    changed = true;
+                  }
+                }
+              }
+            }
+            if (!changed) return state;
+
+            return {
+              project: newProject,
+              isDirty: true,
+              ...projectIndexes(newProject),
+            };
+          }),
+
           updateMicrographScaleWithCascade: (id, newScale) => set((state) => {
             if (!state.project || !findMicrographById(state.project, id)) return state;
             const newProject = structuredClone(state.project);
@@ -2728,6 +2765,38 @@ export const useAppStore = create<AppState>()(
             return state;
           }),
 
+          changeTagOnSpots: (tagId, addSpotIds, removeSpotIds) => set((state) => {
+            if (!state.project || (addSpotIds.length === 0 && removeSpotIds.length === 0)) return state;
+            const add = new Set(addSpotIds);
+            const remove = new Set(removeSpotIds);
+
+            const newProject = structuredClone(state.project);
+            let changed = false;
+            for (const dataset of newProject.datasets || []) {
+              for (const sample of dataset.samples || []) {
+                for (const micrograph of sample.micrographs || []) {
+                  for (const spot of micrograph.spots || []) {
+                    // Same result as addTagToSpot / removeTagFromSpot, spot by spot
+                    if (add.has(spot.id)) {
+                      spot.tags = [...(spot.tags || []), tagId];
+                      changed = true;
+                    } else if (remove.has(spot.id)) {
+                      spot.tags = (spot.tags || []).filter((id) => id !== tagId);
+                      changed = true;
+                    }
+                  }
+                }
+              }
+            }
+            if (!changed) return state;
+
+            return {
+              project: newProject,
+              ...projectIndexes(newProject),
+              isDirty: true,
+            };
+          }),
+
           removeTagFromSpot: (tagId, spotId) => set((state) => {
             if (!state.project) return state;
 
@@ -2795,11 +2864,15 @@ export const useAppStore = create<AppState>()(
 
           setMicrographsVisible: (updates) => set((state) => {
             if (!state.project || updates.size === 0) return state;
-            let newProject = state.project;
-            for (const [id, visible] of updates) {
-              newProject = updateMicrograph(newProject, id, (micrograph) => {
-                micrograph.isMicroVisible = visible;
-              });
+            // One copy of the project for all of them (was one copy per micrograph)
+            const newProject = structuredClone(state.project);
+            for (const dataset of newProject.datasets || []) {
+              for (const sample of dataset.samples || []) {
+                for (const micrograph of sample.micrographs || []) {
+                  const visible = updates.get(micrograph.id);
+                  if (visible !== undefined) micrograph.isMicroVisible = visible;
+                }
+              }
             }
             return { project: newProject, isDirty: true, ...projectIndexes(newProject) };
           }),

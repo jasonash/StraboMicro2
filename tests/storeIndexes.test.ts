@@ -115,6 +115,51 @@ reset();
   check('updateSpotsData: nothing to change leaves the project as it is', useAppStore.getState().project === same && none <= 2, none);
 }
 
+// The tag's spot checklist: on some spots, off others, one store write
+reset();
+{
+  let writes = 0;
+  const stop = useAppStore.subscribe(() => { writes++; });
+  useAppStore.getState().changeTagOnSpots('T2', ['S1', 'S2'], []);
+  useAppStore.getState().changeTagOnSpots('T1', [], ['S2', 'S3']);
+  stop();
+  const tags = (useAppStore.getState().micrographIndex.get('M1')?.spots || []).map((s) => (s.tags || []).join('+'));
+  check('changeTagOnSpots: two calls, two store writes', writes === 2, writes);
+  check('changeTagOnSpots: tag put on and taken off the named spots only', JSON.stringify(tags) === '["T1+T2","T2","","T1"]', tags);
+  indexesMatch('changeTagOnSpots');
+  const same = useAppStore.getState().project;
+  useAppStore.getState().changeTagOnSpots('T2', [], []);
+  useAppStore.getState().changeTagOnSpots('T2', ['gone'], ['gone too']);
+  check('changeTagOnSpots: nothing to change leaves the project as it is', useAppStore.getState().project === same);
+}
+
+// Several micrographs, each its own changes, one store write
+reset();
+{
+  let writes = 0;
+  const stop = useAppStore.subscribe(() => { writes++; });
+  useAppStore.getState().updateMicrographsMetadata({ M1: { opacity: 0.4 }, gone: { opacity: 0.1 } });
+  stop();
+  const m = useAppStore.getState().micrographIndex.get('M1');
+  check('updateMicrographsMetadata: one store write', writes === 1, writes);
+  check('updateMicrographsMetadata: changed, other fields stay', m?.opacity === 0.4 && m?.name === 'm1' && (m?.spots || []).length === 4, m);
+  indexesMatch('updateMicrographsMetadata');
+  const same = useAppStore.getState().project;
+  useAppStore.getState().updateMicrographsMetadata({ gone: { opacity: 0.1 } });
+  check('updateMicrographsMetadata: nothing to change leaves the project as it is', useAppStore.getState().project === same);
+}
+
+reset();
+{
+  let writes = 0;
+  const stop = useAppStore.subscribe(() => { writes++; });
+  useAppStore.getState().setMicrographsVisible(new Map([['M1', false], ['gone', true]]));
+  stop();
+  check('setMicrographsVisible: one store write, micrograph hidden',
+    writes === 1 && useAppStore.getState().micrographIndex.get('M1')?.isMicroVisible === false, writes);
+  indexesMatch('setMicrographsVisible');
+}
+
 reset();
 useAppStore.getState().startEditingSpot('S1', square(0, 0));
 useAppStore.getState().updateEditingGeometry(square(500, 500));

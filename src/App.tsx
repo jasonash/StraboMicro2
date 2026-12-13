@@ -261,7 +261,7 @@ function App() {
   const setStatisticsPanelVisible = useAppStore(state => state.setStatisticsPanelVisible);
   const activeMicrographId = useAppStore(state => state.activeMicrographId);
   const micrographIndex = useAppStore(state => state.micrographIndex);
-  const addSpot = useAppStore(state => state.addSpot);
+  const addSpots = useAppStore(state => state.addSpots);
   const updateMicrographMetadata = useAppStore(state => state.updateMicrographMetadata);
   const { checkAuthStatus, logout, user, loginPromptActive, loginPromptMessage, dismissLoginPrompt } = useAuthStore();
 
@@ -1158,9 +1158,7 @@ function App() {
       const spots = generateTestSpots(100, imageWidth, imageHeight);
 
       // Add each spot to the micrograph
-      for (const spot of spots) {
-        addSpot(activeMicrographId, spot);
-      }
+      addSpots(activeMicrographId, spots);
 
       console.log(`[Debug] Generated ${spots.length} test spots`);
     }));
@@ -1367,7 +1365,7 @@ function App() {
     return () => {
       unsubscribers.forEach(unsub => unsub?.());
     };
-  }, [closeProject, setTheme, setShowRulers, setSpotLabelMode, setShowMicrographOutlines, logout, project, manualSave, saveBeforeSwitch, loadProjectWithPreparation, activeMicrographId, micrographIndex, addSpot, updateMicrographMetadata, openProjectById]);
+  }, [closeProject, setTheme, setShowRulers, setSpotLabelMode, setShowMicrographOutlines, logout, project, manualSave, saveBeforeSwitch, loadProjectWithPreparation, activeMicrographId, micrographIndex, addSpots, updateMicrographMetadata, openProjectById]);
 
   // The open copy belongs to another account (16ax): checked when a project
   // opens and after every login change main has recorded (a login, or the
