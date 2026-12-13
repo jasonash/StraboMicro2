@@ -87,6 +87,34 @@ reset();
 useAppStore.getState().batchUpdateSpots(['S1', 'S2'], { color: '#ff0000' });
 indexesMatch('batchUpdateSpots');
 
+// Edit n Spots: each spot its own changes, one store write
+reset();
+{
+  let writes = 0;
+  const stop = useAppStore.subscribe(() => { writes++; });
+  const before = useAppStore.getState().project;
+  useAppStore.getState().updateSpotsData({ S1: { color: '#ff0000' }, S3: { opacity: 20, tags: ['T2'] }, gone: { color: '#000000' } });
+  stop();
+  const spots = useAppStore.getState().micrographIndex.get('M1')?.spots || [];
+  check('updateSpotsData: one store write', writes === 1, writes);
+  check('updateSpotsData: each spot gets its own changes',
+    spots[0].color === '#ff0000' && spots[2].opacity === 20 && JSON.stringify(spots[2].tags) === '["T2"]', spots);
+  check('updateSpotsData: other spots and other fields stay',
+    spots[1].color === undefined && spots[3].opacity === undefined && JSON.stringify(spots[0].tags) === '["T1"]', spots);
+  check('updateSpotsData: marks the project changed', useAppStore.getState().isDirty === true);
+  check('updateSpotsData: the project before is not touched',
+    before?.datasets?.[0].samples?.[0].micrographs?.[0].spots?.[0].color === undefined);
+  indexesMatch('updateSpotsData');
+
+  let none = 0;
+  const stopNone = useAppStore.subscribe(() => { none++; });
+  const same = useAppStore.getState().project;
+  useAppStore.getState().updateSpotsData({});
+  useAppStore.getState().updateSpotsData({ gone: { color: '#000000' } });
+  stopNone();
+  check('updateSpotsData: nothing to change leaves the project as it is', useAppStore.getState().project === same && none <= 2, none);
+}
+
 reset();
 useAppStore.getState().startEditingSpot('S1', square(0, 0));
 useAppStore.getState().updateEditingGeometry(square(500, 500));

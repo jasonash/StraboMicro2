@@ -463,6 +463,13 @@ interface AppState {
   /** Add multiple spots at once (for generation results) - more efficient than calling addSpot N times */
   addSpots: (micrographId: string, spots: Spot[]) => void;
   updateSpotData: (id: string, updates: Partial<Spot>) => void;
+  /**
+   * Update several spots, each with its own changes, in ONE store write
+   * (Edit n Spots). Never call updateSpotData once per spot for this: each
+   * call copies the whole project, so a few hundred spots of a large project
+   * froze the window for many seconds.
+   */
+  updateSpotsData: (updatesBySpotId: Record<string, Partial<Spot>>) => void;
   /** Update multiple spots with the same changes (batch edit) */
   batchUpdateSpots: (spotIds: string[], updates: Partial<Spot>) => void;
   deleteSpot: (id: string) => void;
@@ -1977,6 +1984,34 @@ export const useAppStore = create<AppState>()(
             const newProject = updateSpot(state.project, id, (spot) => {
               Object.assign(spot, updates);
             });
+
+            return {
+              project: newProject,
+              isDirty: true,
+              ...projectIndexes(newProject),
+            };
+          }),
+
+          updateSpotsData: (updatesBySpotId) => set((state) => {
+            if (!state.project || Object.keys(updatesBySpotId).length === 0) return state;
+
+            const byId = new Map(Object.entries(updatesBySpotId));
+            const newProject = structuredClone(state.project);
+            let changed = false;
+            for (const dataset of newProject.datasets || []) {
+              for (const sample of dataset.samples || []) {
+                for (const micrograph of sample.micrographs || []) {
+                  for (const spot of micrograph.spots || []) {
+                    const updates = byId.get(spot.id);
+                    if (updates) {
+                      Object.assign(spot, updates);
+                      changed = true;
+                    }
+                  }
+                }
+              }
+            }
+            if (!changed) return state;
 
             return {
               project: newProject,
