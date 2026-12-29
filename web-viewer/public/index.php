@@ -29,11 +29,14 @@ if($m !== ''){
 	$id = ($resolved !== null) ? (int)$resolved->id : 0;
 }
 
-$row = $db->get_row_prepared("select * from micro_projectmetadata where id = $1 and (ispublic or userpkey=$2)", array($id, $userpkey));
+require_once(__DIR__ . '/../microdb/lib/sync_guard.php');
+// Public, my own, or in a research group I am in (www: micro_sync_readable_sql;
+// an older www without it shows public and own projects, as before)
+$readable = function_exists('micro_sync_readable_sql') ? micro_sync_readable_sql() : '(ispublic or userpkey = $2)';
+$row = $db->get_row_prepared("select * from micro_projectmetadata where id = $1 and " . $readable, array($id, $userpkey));
 
 // Deleted by its owner (synced projects, collaboration spec v3 17ad): say
 // so, also after the purge (www: microdb/lib/sync_guard.php)
-require_once(__DIR__ . '/../microdb/lib/sync_guard.php');
 if(($row && $row->id != "") ? micro_sync_is_deleted($db, (int)$row->id) : micro_sync_viewer_deleted($db, $id, $m)){
 	micro_sync_deleted_page_exit();
 }
